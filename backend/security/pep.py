@@ -7,18 +7,23 @@ from typing import Any
 
 import httpx
 
-from ..db.client import DB_PATH, get_connection, rows_to_dicts
+from fastapi.responses import JSONResponse
+
+from ..db.client import get_connection, get_db_path, rows_to_dicts
 from .pdp import (
     DEMO_CREDENTIALS,
     RAG_DOC_TYPES_BY_ROLE,
     SCHEMA_RELATIONS_BY_ROLE,
     build_projected_sql,
     create_session_token,
+    evaluate_crm_access,
     evaluate_rag_access,
     evaluate_sql_access,
+    get_demo_pin,
+    is_demo_switch_allowed,
     validate_role,
+    verify_captcha_challenge,
     verify_session_token,
-    verify_signed_payload,
 )
 
 SESSION_COOKIE_NAME = "crm_rbac_session"
@@ -100,18 +105,31 @@ def verify_role_credentials(
     spec = DEMO_CREDENTIALS[normalized_role]
     resolved_operator = spec["display_id"]
 
-    if not quick_switch:
+    if quick_switch:
+        if not is_demo_switch_allowed():
+            reason = "Quick role switching is disabled unless ALLOW_DEMO_SWITCH=true."
+            audit_id = log_audit_event(
+                role=normalized_role,
+                action="auth_verify",
+                resource=f"gateway:{normalized_role}",
+                decision="DENY",
+                reason=reason,
+                request_detail=f"operator={resolved_operator}; mode=quick_switch",
+                result_count=0,
+            )
+            return {
+                "verified": False,
+                "decision": "DENY",
+                "status_code": 403,
+                "audit_id": audit_id,
+                "reason": reason,
+            }
+    else:
         op_clean = (operator_id or "").strip().lower()
         pin_clean = (pin or "").strip()
-        cap_clean = (captcha_input or "").strip().upper()
 
         try:
-            cap_payload = verify_signed_payload(captcha_token or "")
-            if cap_payload.get("kind") != "captcha":
-                raise ValueError("Invalid CAPTCHA challenge.")
-            expected_cap = str(cap_payload.get("code", "")).upper()
-            if not cap_clean or not hmac.compare_digest(cap_clean, expected_cap):
-                raise ValueError("Security verification code (CAPTCHA) does not match.")
+            verify_captcha_challenge(captcha_token or "", captcha_input or "")
         except Exception as exc:
             msg = str(exc) or "Invalid CAPTCHA."
             audit_id = log_audit_event(
@@ -123,9 +141,10 @@ def verify_role_credentials(
                 request_detail=f"operator={op_clean or 'blank'}",
                 result_count=0,
             )
-            return {"verified": False, "decision": "DENY", "audit_id": audit_id, "reason": msg}
+            return {"verified": False, "decision": "DENY", "status_code": 401, "audit_id": audit_id, "reason": msg}
 
-        if op_clean not in spec["operator_ids"] or not hmac.compare_digest(pin_clean, spec["pin"]):
+        expected_pin = get_demo_pin(normalized_role)
+        if not expected_pin or op_clean not in spec["operator_ids"] or not hmac.compare_digest(pin_clean, expected_pin):
             reason = f"Invalid Operator ID or Security PIN for role '{normalized_role}'."
             audit_id = log_audit_event(
                 role=normalized_role,
@@ -136,7 +155,7 @@ def verify_role_credentials(
                 request_detail=f"operator={op_clean or 'blank'}",
                 result_count=0,
             )
-            return {"verified": False, "decision": "DENY", "audit_id": audit_id, "reason": reason}
+            return {"verified": False, "decision": "DENY", "status_code": 401, "audit_id": audit_id, "reason": reason}
 
         resolved_operator = (operator_id or "").strip()
 
@@ -179,6 +198,31 @@ def extract_session(authorization: str | None = None, cookie_token: str | None =
         return verify_session_token(token)
     except Exception:
         return None
+
+
+def enforce_crm_access(session: dict[str, Any], resource: str, action: str) -> JSONResponse | None:
+    decision = evaluate_crm_access(session["role"], resource, action)
+    if decision.allowed:
+        return None
+    audit_id = log_audit_event(
+        role=decision.role,
+        action=decision.action,
+        resource=decision.resource,
+        decision="DENY",
+        reason=decision.reason,
+        request_detail=f"operator={session.get('operator_id', '')}",
+        result_count=0,
+    )
+    return JSONResponse(
+        {
+            "error": decision.reason,
+            "allowed": False,
+            "decision": "DENY",
+            "audit_id": audit_id,
+            "reason": decision.reason,
+        },
+        status_code=403,
+    )
 
 
 def enforce_sql_query(
@@ -367,7 +411,7 @@ async def get_health_status() -> dict[str, Any]:
     return {
         "pep": "active",
         "runtime": "python-fastapi",
-        "database_path": str(DB_PATH),
+        "database_path": str(get_db_path()),
         "sqlite_ready": sqlite_ok,
         "indexed_chunks": indexed_chunks,
         "embedded_chunks": embedded_chunks,

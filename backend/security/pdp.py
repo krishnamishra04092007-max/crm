@@ -7,9 +7,16 @@ import json
 import os
 import re
 import secrets
+import threading
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
+
+from dotenv import load_dotenv
+
+ROOT_DIR = Path(__file__).resolve().parent.parent.parent
+load_dotenv(ROOT_DIR / ".env", override=False)
 
 ROLES: tuple[str, ...] = ("intern", "analyst", "manager")
 
@@ -41,7 +48,6 @@ ROLE_PROFILES: dict[str, dict[str, Any]] = {
             "audit_logs",
         ],
         "display_id": "intern_01@company.local",
-        "demo_pin": "INT-2026",
         "avatar_initials": "IN",
     },
     "analyst": {
@@ -68,7 +74,6 @@ ROLE_PROFILES: dict[str, dict[str, Any]] = {
             "audit_logs",
         ],
         "display_id": "analyst_ops@company.local",
-        "demo_pin": "ANL-2026",
         "avatar_initials": "AN",
     },
     "manager": {
@@ -87,7 +92,6 @@ ROLE_PROFILES: dict[str, dict[str, Any]] = {
         ],
         "denied_resources": [],
         "display_id": "manager_lead@company.local",
-        "demo_pin": "MGR-2026",
         "avatar_initials": "MG",
     },
 }
@@ -96,19 +100,30 @@ DEMO_CREDENTIALS: dict[str, dict[str, Any]] = {
     "intern": {
         "operator_ids": ["intern_01@company.local", "intern_01", "intern"],
         "display_id": "intern_01@company.local",
-        "pin": "INT-2026",
+        "pin_env": "DEMO_PIN_INTERN",
     },
     "analyst": {
         "operator_ids": ["analyst_ops@company.local", "analyst_ops", "analyst"],
         "display_id": "analyst_ops@company.local",
-        "pin": "ANL-2026",
+        "pin_env": "DEMO_PIN_ANALYST",
     },
     "manager": {
         "operator_ids": ["manager_lead@company.local", "manager_lead", "manager"],
         "display_id": "manager_lead@company.local",
-        "pin": "MGR-2026",
+        "pin_env": "DEMO_PIN_MANAGER",
     },
 }
+
+
+def get_demo_pin(role: str) -> str:
+    spec = DEMO_CREDENTIALS.get(validate_role(role))
+    if not spec:
+        return ""
+    return os.getenv(str(spec["pin_env"]), "").strip()
+
+
+def is_demo_switch_allowed() -> bool:
+    return os.getenv("ALLOW_DEMO_SWITCH", "false").strip().lower() == "true"
 
 RAG_DOC_TYPES_BY_ROLE: dict[str, tuple[str, ...]] = {
     "intern": ("product", "promotions", "monthly_sales", "schema"),
@@ -616,10 +631,26 @@ SQL_TEMPLATES: dict[str, dict[str, Any]] = {
     },
 }
 
-SESSION_SECRET = os.getenv("RBAC_SESSION_SECRET", "local-onprem-rbac-gateway-dev-secret-2026")
+def get_session_secret() -> str:
+    secret = os.getenv("RBAC_SESSION_SECRET", "")
+    if not secret:
+        raise RuntimeError(
+            "Missing RBAC_SESSION_SECRET: set RBAC_SESSION_SECRET in environment or .env (minimum 32 bytes)."
+        )
+    if len(secret.encode("utf-8")) < 32:
+        raise RuntimeError(
+            "Invalid RBAC_SESSION_SECRET: secret must be at least 32 bytes long."
+        )
+    return secret
+
+
+SESSION_SECRET = get_session_secret()
 SESSION_TTL_SECONDS = 3600 * 8
 CAPTCHA_TTL_SECONDS = 300
 CAPTCHA_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+_CAPTCHA_LOCK = threading.Lock()
+_CAPTCHA_STORE: dict[str, tuple[str, int]] = {}
 
 
 def _b64u_encode(raw: bytes) -> str:
@@ -632,19 +663,21 @@ def _b64u_decode(text: str) -> bytes:
 
 
 def sign_payload(payload: dict[str, Any]) -> str:
+    secret = get_session_secret()
     body = _b64u_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
     sig = _b64u_encode(
-        hmac.new(SESSION_SECRET.encode("utf-8"), body.encode("ascii"), hashlib.sha256).digest()
+        hmac.new(secret.encode("utf-8"), body.encode("ascii"), hashlib.sha256).digest()
     )
     return f"{body}.{sig}"
 
 
 def verify_signed_payload(token: str) -> dict[str, Any]:
+    secret = get_session_secret()
     if not token or "." not in token:
         raise ValueError("Invalid token format.")
     body, sig = token.split(".", 1)
     expected = _b64u_encode(
-        hmac.new(SESSION_SECRET.encode("utf-8"), body.encode("ascii"), hashlib.sha256).digest()
+        hmac.new(secret.encode("utf-8"), body.encode("ascii"), hashlib.sha256).digest()
     )
     if not hmac.compare_digest(sig, expected):
         raise ValueError("Token signature verification failed.")
@@ -661,10 +694,22 @@ def validate_role(role: str) -> str:
     return normalized
 
 
+def _prune_expired_captchas(now: int) -> None:
+    expired = [k for k, (_, exp) in _CAPTCHA_STORE.items() if exp < now]
+    for k in expired:
+        _CAPTCHA_STORE.pop(k, None)
+
+
 def generate_captcha_challenge() -> dict[str, str]:
     code = "".join(secrets.choice(CAPTCHA_ALPHABET) for _ in range(6))
-    exp = int(time.time()) + CAPTCHA_TTL_SECONDS
-    token = sign_payload({"kind": "captcha", "code": code, "exp": exp})
+    now = int(time.time())
+    exp = now + CAPTCHA_TTL_SECONDS
+    challenge_id = secrets.token_urlsafe(24)
+    with _CAPTCHA_LOCK:
+        _prune_expired_captchas(now)
+        _CAPTCHA_STORE[challenge_id] = (code, exp)
+
+    token = sign_payload({"kind": "captcha", "jti": challenge_id, "exp": exp})
 
     chars_svg = []
     for idx, ch in enumerate(code):
@@ -690,7 +735,31 @@ def generate_captcha_challenge() -> dict[str, str]:
         '<path d="M0 24 Q 56 12, 112 24 T 224 24" fill="none" stroke="#D97706" stroke-width="1.2" opacity="0.45"/>'
         f'{"".join(chars_svg)}{"".join(noise_lines)}</svg>'
     )
-    return {"captcha_token": token, "captcha_svg": svg, "spoken_hint": " ".join(code)}
+    return {"captcha_token": token, "captcha_svg": svg}
+
+
+def verify_captcha_challenge(captcha_token: str, captcha_input: str) -> None:
+    payload = verify_signed_payload(captcha_token or "")
+    if payload.get("kind") != "captcha":
+        raise ValueError("Invalid CAPTCHA challenge.")
+    challenge_id = str(payload.get("jti") or "")
+    if not challenge_id:
+        raise ValueError("Invalid CAPTCHA challenge.")
+
+    now = int(time.time())
+    with _CAPTCHA_LOCK:
+        _prune_expired_captchas(now)
+        entry = _CAPTCHA_STORE.pop(challenge_id, None)
+
+    if not entry:
+        raise ValueError("CAPTCHA challenge expired or already used.")
+    expected_code, exp = entry
+    if exp < now:
+        raise ValueError("CAPTCHA challenge has expired.")
+
+    cap_clean = (captcha_input or "").strip().upper()
+    if not cap_clean or not hmac.compare_digest(cap_clean, expected_code):
+        raise ValueError("Security verification code (CAPTCHA) does not match.")
 
 
 def create_session_token(role: str, operator_id: str) -> tuple[str, int]:
@@ -817,6 +886,93 @@ def evaluate_rag_access(role_input: str, query_text: str, requested_doc_type: st
     )
 
 
+CRM_PERMISSIONS: dict[str, dict[str, tuple[str, ...]]] = {
+    "rbac_matrix": {"read": ("intern", "analyst", "manager")},
+    "audit_logs": {"read": ("manager",)},
+    "dashboard": {"read": ("intern", "analyst", "manager")},
+    "search": {"read": ("intern", "analyst", "manager")},
+    "deals": {
+        "read": ("intern", "analyst", "manager"),
+        "create": ("analyst", "manager"),
+        "update": ("analyst", "manager"),
+        "delete": ("manager",),
+    },
+    "pipelines": {
+        "read": ("intern", "analyst", "manager"),
+        "create": ("manager",),
+        "update": ("manager",),
+    },
+    "leads": {
+        "read": ("intern", "analyst", "manager"),
+        "create": ("analyst", "manager"),
+        "update": ("analyst", "manager"),
+        "convert": ("analyst", "manager"),
+        "delete": ("manager",),
+    },
+    "contacts": {
+        "read": ("intern", "analyst", "manager"),
+        "create": ("manager",),
+        "update": ("manager",),
+        "delete": ("manager",),
+    },
+    "accounts": {
+        "read": ("intern", "analyst", "manager"),
+        "create": ("analyst", "manager"),
+        "delete": ("manager",),
+    },
+    "activities": {
+        "read": ("intern", "analyst", "manager"),
+        "create": ("analyst", "manager"),
+        "update": ("analyst", "manager"),
+        "delete": ("manager",),
+    },
+    "products": {
+        "read": ("intern", "analyst", "manager"),
+        "create": ("manager",),
+    },
+    "quotes": {
+        "read": ("analyst", "manager"),
+        "create": ("analyst", "manager"),
+        "update": ("analyst", "manager"),
+        "delete": ("manager",),
+    },
+    "attributes": {
+        "read": ("intern", "analyst", "manager"),
+        "create": ("manager",),
+        "delete": ("manager",),
+    },
+    "rag_reindex": {
+        "execute": ("manager",),
+    },
+}
+
+
+def evaluate_crm_access(role_input: str, resource: str, action: str) -> PolicyDecision:
+    role = validate_role(role_input)
+    allowed_roles = CRM_PERMISSIONS.get(resource, {}).get(action, ())
+    if role not in allowed_roles:
+        return PolicyDecision(
+            allowed=False,
+            role=role,
+            action=f"{resource}_{action}",
+            resource=resource,
+            reason=f"Role '{role}' is denied '{action}' access on '{resource}'.",
+            allowed_doc_types=[],
+            allowed_schema_relations=[],
+            projected_columns=[],
+        )
+    return PolicyDecision(
+        allowed=True,
+        role=role,
+        action=f"{resource}_{action}",
+        resource=resource,
+        reason=f"Role '{role}' permitted '{action}' on '{resource}'.",
+        allowed_doc_types=list(RAG_DOC_TYPES_BY_ROLE[role]),
+        allowed_schema_relations=list(SCHEMA_RELATIONS_BY_ROLE[role]),
+        projected_columns=[],
+    )
+
+
 def get_role_matrix() -> dict[str, Any]:
     sql_templates = []
     for qid, tmpl in SQL_TEMPLATES.items():
@@ -837,8 +993,13 @@ def get_role_matrix() -> dict[str, Any]:
             }
         )
 
+    sanitized_roles = {
+        k: {key: val for key, val in prof.items() if key not in ("demo_pin", "pin")}
+        for k, prof in ROLE_PROFILES.items()
+    }
+
     return {
-        "roles": ROLE_PROFILES,
+        "roles": sanitized_roles,
         "rag_doc_types_by_role": {k: list(v) for k, v in RAG_DOC_TYPES_BY_ROLE.items()},
         "schema_relations_by_role": {k: list(v) for k, v in SCHEMA_RELATIONS_BY_ROLE.items()},
         "sql_templates": sql_templates,
