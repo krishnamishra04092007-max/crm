@@ -9,7 +9,7 @@ from ..db.client import get_connection, rows_to_dicts
 from ..llm.chat_client import CHAT_MODEL, ask_gemma_llm
 from ..llm.embedder import EMBED_MODEL
 from ..security.pdp import build_projected_sql, evaluate_rag_access, evaluate_sql_access
-from .vector_store import vector_search
+from ..vectorstore.sqlite_store import vector_search
 
 
 def detect_chat_intent(question: str) -> str:

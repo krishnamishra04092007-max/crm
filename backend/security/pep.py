@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hmac
-import re
 from typing import Any
 
 import httpx
@@ -27,44 +26,6 @@ from .pdp import (
 )
 
 SESSION_COOKIE_NAME = "crm_rbac_session"
-
-STOP_WORDS = {
-    "a", "an", "and", "are", "as", "at", "be", "but", "by", "can", "could", "did",
-    "do", "does", "for", "from", "get", "give", "got", "had", "has", "have", "he",
-    "her", "here", "hey", "hi", "hello", "how", "i", "if", "in", "into", "is", "it",
-    "its", "just", "let", "like", "list", "me", "more", "my", "need", "new", "no",
-    "not", "now", "of", "on", "or", "our", "out", "please", "pls", "see", "she",
-    "should", "show", "so", "some", "tell", "than", "that", "the", "their", "them",
-    "then", "there", "these", "they", "this", "to", "us", "was", "we", "were",
-    "what", "when", "where", "which", "who", "why", "will", "with", "would", "you",
-    "your",
-}
-
-
-def tokenize_query(query: str) -> list[str]:
-    raw = re.sub(r"[^a-z0-9_.-]+", " ", query.lower()).split()
-    seen: list[str] = []
-    for t in raw:
-        if len(t) >= 2 and t not in STOP_WORDS and t not in seen:
-            seen.append(t)
-    return seen
-
-
-def score_rag_chunk(query: str, chunk: dict[str, Any], tokens: list[str]) -> float:
-    if not tokens:
-        return 0.0
-    text = f"{chunk['doc_key']} {chunk['doc_type']} {chunk['content']}".lower()
-    score = 0.0
-    for term in tokens:
-        if re.search(rf"\b{re.escape(term)}\b", text):
-            score += 4.0 if len(term) >= 5 else 2.5
-        elif len(term) >= 4 and term in text:
-            score += 1.25
-
-    norm_q = query.strip().lower()
-    if len(norm_q) >= 6 and norm_q in text:
-        score += 6.0
-    return score
 
 
 def verify_role_credentials(
@@ -271,7 +232,7 @@ async def enforce_rag_search(
     doc_type: str | None = None,
     operator_id: str | None = None,
 ) -> dict[str, Any]:
-    from ..rag.vector_store import vector_search
+    from ..vectorstore.sqlite_store import vector_search
 
     decision = evaluate_rag_access(role, query, doc_type)
     detail = f"[{operator_id}] {query}" if operator_id else query

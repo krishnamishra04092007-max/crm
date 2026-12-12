@@ -228,7 +228,7 @@ async def rag_reindex(request: Request, authorization: str | None = Header(defau
     _, err = _authorize(request, authorization, "rag_reindex", "execute")
     if err:
         return err
-    from .rag.vector_store import index_rag_chunks
+    from .vectorstore.sqlite_store import index_rag_chunks
 
     body = await request.json() if request.headers.get("content-length") else {}
     return index_rag_chunks(force=bool(body.get("force", False)))

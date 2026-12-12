@@ -4,13 +4,51 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 from typing import Any
 
 import numpy as np
 
 from ..db.client import get_connection, rows_to_dicts
 from ..llm.embedder import EMBED_MODEL, embed_texts_async, embed_texts_sync
-from ..security.pep import score_rag_chunk, tokenize_query
+
+STOP_WORDS = {
+    "a", "an", "and", "are", "as", "at", "be", "but", "by", "can", "could", "did",
+    "do", "does", "for", "from", "get", "give", "got", "had", "has", "have", "he",
+    "her", "here", "hey", "hi", "hello", "how", "i", "if", "in", "into", "is", "it",
+    "its", "just", "let", "like", "list", "me", "more", "my", "need", "new", "no",
+    "not", "now", "of", "on", "or", "our", "out", "please", "pls", "see", "she",
+    "should", "show", "so", "some", "tell", "than", "that", "the", "their", "them",
+    "then", "there", "these", "they", "this", "to", "us", "was", "we", "were",
+    "what", "when", "where", "which", "who", "why", "will", "with", "would", "you",
+    "your",
+}
+
+
+def tokenize_query(query: str) -> list[str]:
+    raw = re.sub(r"[^a-z0-9_.-]+", " ", query.lower()).split()
+    seen: list[str] = []
+    for t in raw:
+        if len(t) >= 2 and t not in STOP_WORDS and t not in seen:
+            seen.append(t)
+    return seen
+
+
+def score_rag_chunk(query: str, chunk: dict[str, Any], tokens: list[str]) -> float:
+    if not tokens:
+        return 0.0
+    text = f"{chunk['doc_key']} {chunk['doc_type']} {chunk['content']}".lower()
+    score = 0.0
+    for term in tokens:
+        if re.search(rf"\b{re.escape(term)}\b", text):
+            score += 4.0 if len(term) >= 5 else 2.5
+        elif len(term) >= 4 and term in text:
+            score += 1.25
+
+    norm_q = query.strip().lower()
+    if len(norm_q) >= 6 and norm_q in text:
+        score += 6.0
+    return score
 
 
 def index_rag_chunks(force: bool = False, batch_size: int = 32) -> dict[str, Any]:
