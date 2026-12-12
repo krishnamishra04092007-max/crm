@@ -542,6 +542,40 @@ class Phase2SecurityTests(unittest.TestCase):
         self.assertEqual(attr_del.status_code, 200)
         self.assertFalse(any(a["id"] == created_attr["id"] for a in attr_del.json()["attributes"]))
 
+    def test_13_pdp_is_single_source_of_truth_for_sql_columns(self) -> None:
+        analyst_h = self._auth_headers("analyst")
+
+        # Baseline: analyst sees base_margin in public_catalog
+        res_before = self.client.post(
+            "/api/copilot/sql",
+            headers=analyst_h,
+            json={"query_id": "public_catalog", "limit": 2},
+        )
+        self.assertEqual(res_before.status_code, 200)
+        body_before = res_before.json()
+        self.assertIn("base_margin", body_before["columns"])
+        self.assertTrue(all("base_margin" in row for row in body_before["rows"]))
+
+        # Remove base_margin & unit_cost from PDP rule -> SQL results immediately drop them
+        orig_cols = list(pdp.SQL_ACCESS_RULES["public_catalog"]["columns_by_role"]["analyst"])
+        trimmed_cols = [c for c in orig_cols if c not in ("base_margin", "unit_cost")]
+        with patch.dict(
+            pdp.SQL_ACCESS_RULES["public_catalog"]["columns_by_role"],
+            {"analyst": trimmed_cols},
+        ):
+            res_after = self.client.post(
+                "/api/copilot/sql",
+                headers=analyst_h,
+                json={"query_id": "public_catalog", "limit": 2},
+            )
+            self.assertEqual(res_after.status_code, 200)
+            body_after = res_after.json()
+            self.assertNotIn("base_margin", body_after["columns"])
+            self.assertNotIn("unit_cost", body_after["columns"])
+            self.assertNotIn("base_margin", body_after["sql"])
+            self.assertNotIn("unit_cost", body_after["sql"])
+            self.assertTrue(all("base_margin" not in row and "unit_cost" not in row for row in body_after["rows"]))
+
 
 if __name__ == "__main__":
     unittest.main()
