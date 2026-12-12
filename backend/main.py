@@ -30,7 +30,7 @@ from .crm.repositories import (
     mask_product,
 )
 from .db.client import get_connection, row_to_dict
-from .rag.engine import enforce_rag_ask
+from .query.pipeline import enforce_rag_ask
 from .security.pdp import (
     generate_captcha_challenge,
     get_role_matrix,

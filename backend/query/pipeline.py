@@ -1,0 +1,217 @@
+"""Query pipeline orchestration for Copilot RAG and projected SQL."""
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from ..audit.logger import log_audit_event
+from ..db.client import get_connection, rows_to_dicts
+from ..llm.chat_client import CHAT_MODEL, ask_gemma_llm
+from ..llm.embedder import EMBED_MODEL
+from ..security.pdp import evaluate_rag_access, evaluate_sql_access
+from ..vectorstore.sqlite_store import vector_search
+from .context import (
+    build_projected_sql,
+    match_sql_template_for_question,
+    query_crm_context_for_question,
+    synthesize_natural_answer,
+)
+from .intent import build_conversational_reply, detect_chat_intent
+
+
+async def enforce_rag_ask(
+    *,
+    role: str,
+    question: str,
+    doc_type: str | None = None,
+    top_k: int = 5,
+    operator_id: str | None = None,
+    history: list[dict[str, str]] | None = None,
+) -> dict[str, Any]:
+    decision = evaluate_rag_access(role, question, doc_type)
+    detail = f"[{operator_id}] {question}" if operator_id else question
+
+    if not decision.allowed:
+        audit_id = log_audit_event(
+            role=decision.role,
+            action="rag_ask",
+            resource=decision.resource,
+            decision="DENY",
+            reason=decision.reason,
+            request_detail=detail,
+            result_count=0,
+        )
+        return {
+            "allowed": False,
+            "decision": "DENY",
+            "audit_id": audit_id,
+            "role": decision.role,
+            "resource": decision.resource,
+            "reason": decision.reason,
+            "answer": f"ACCESS DENIED [{decision.role.upper()}]: {decision.reason}",
+            "steps": [{"label": f"RBAC PDP Check ({decision.role})", "status": "denied", "detail": decision.reason}],
+            "table": None,
+            "hits": [],
+            "allowed_doc_types": [],
+            "models": {"embed": EMBED_MODEL, "llm": CHAT_MODEL},
+        }
+
+    allowed_docs = list(decision.allowed_doc_types)
+    intent = detect_chat_intent(question)
+
+    # Conversational chat: call gemma4:12b in conversational mode (no forced SQL/RAG dumps!)
+    if intent != "domain":
+        if intent == "help":
+            reply = build_conversational_reply(intent, decision.role, question)
+            llm_used = CHAT_MODEL
+        else:
+            llm_reply, llm_used = await ask_gemma_llm(
+                role=decision.role,
+                question=question,
+                history=history or [],
+                conversational_only=True,
+            )
+            reply = llm_reply or build_conversational_reply(intent, decision.role, question)
+
+        audit_id = log_audit_event(
+            role=decision.role,
+            action="rag_ask",
+            resource=f"chat:{intent}",
+            decision="ALLOW",
+            reason=f"Conversational '{intent}' via {llm_used} under role '{decision.role}'.",
+            request_detail=detail,
+            result_count=0,
+        )
+        return {
+            "allowed": True,
+            "decision": "ALLOW",
+            "audit_id": audit_id,
+            "role": decision.role,
+            "resource": decision.resource,
+            "reason": decision.reason,
+            "answer": reply,
+            "steps": [],
+            "table": None,
+            "hits": [],
+            "allowed_doc_types": allowed_docs,
+            "models": {"embed": EMBED_MODEL, "llm": llm_used},
+        }
+
+    # 1. Semantic Vector Retrieval using `nomic-embed-text:latest` scoped strictly to RBAC doc_types
+    hits, embed_backend = await vector_search(
+        question,
+        top_k=max(1, min(int(top_k or 5), 8)),
+        doc_type=doc_type,
+        allowed_doc_types=allowed_docs,
+        allowed_schema_relations=list(decision.allowed_schema_relations),
+    )
+
+    # 2. Selective SQL Template or Live CRM Pipeline Context
+    q_lower = question.lower()
+    crm_table, crm_summary = query_crm_context_for_question(decision.role, q_lower)
+    auto_query_id = None if crm_table else match_sql_template_for_question(q_lower)
+
+    table_data = crm_table
+    conn = get_connection()
+    try:
+        if not table_data and auto_query_id:
+            sql_decision = evaluate_sql_access(decision.role, auto_query_id)
+            if sql_decision.allowed:
+                sql, columns = build_projected_sql(decision.role, auto_query_id, 6)
+                rows = rows_to_dicts(conn.execute(sql).fetchall())
+                table_data = {
+                    "query_id": auto_query_id,
+                    "title": auto_query_id.replace("_", " ").title(),
+                    "columns": columns,
+                    "rows": rows,
+                }
+
+        crm_open_row = conn.execute(
+            """
+            SELECT COUNT(*) AS cnt, ROUND(COALESCE(SUM(d.value), 0), 2) AS val
+            FROM deals d JOIN pipeline_stages ps ON ps.id = d.stage_id
+            WHERE ps.is_won = 0 AND ps.is_lost = 0
+            """
+        ).fetchone()
+        crm_open_deals = dict(crm_open_row) if crm_open_row else {"cnt": 0, "val": 0.0}
+    finally:
+        conn.close()
+
+    # 3. Grounded Context Synthesis via `gemma4:12b`
+    ctx_parts = []
+    if crm_summary:
+        ctx_parts.append(f"CRM Data: {crm_summary}")
+    if table_data and table_data.get("rows"):
+        ctx_parts.append(f"SQL Table ({table_data['query_id']}): {json.dumps(table_data['rows'][:6])}")
+    if hits:
+        ctx_parts.append(
+            "Retrieved Vector Chunks (cosine similarity):\n"
+            + "\n".join(
+                f"- [{h['doc_type']} | {h['doc_key']} | sim={h.get('similarity', h.get('score', 0))}] {h['content']}"
+                for h in hits
+            )
+        )
+    ctx_parts.append(
+        f"CRM Open Pipeline Summary: {crm_open_deals['cnt']} open deals totaling ${float(crm_open_deals['val']):,.0f}."
+    )
+
+    llm_answer, llm_used = await ask_gemma_llm(
+        role=decision.role,
+        question=question,
+        history=history or [],
+        context_summary="\n\n".join(ctx_parts),
+        conversational_only=False,
+    )
+
+    final_answer = llm_answer or synthesize_natural_answer(
+        role=decision.role,
+        question=question,
+        table_data=table_data,
+        hits=hits,
+        crm_summary=crm_summary,
+        crm_open_deals=crm_open_deals,
+    )
+
+    audit_id = log_audit_event(
+        role=decision.role,
+        action="rag_ask",
+        resource=decision.resource,
+        decision="ALLOW",
+        reason=f"{decision.reason} [embed={embed_backend}; llm={llm_used}]",
+        request_detail=detail,
+        result_count=len(hits) + (len(table_data["rows"]) if table_data else 0),
+    )
+
+    steps = []
+    if hits or table_data:
+        steps.append(
+            {"label": f"RBAC Policy Check ({decision.role})", "status": "complete", "detail": f"Scope: {', '.join(allowed_docs)}"}
+        )
+    if hits:
+        matched_keys = ", ".join(f"{h['doc_key']} ({h.get('similarity', h.get('score', 0)):.2f})" for h in hits[:3])
+        steps.append(
+            {"label": f"Vector Search · {embed_backend} ({len(hits)} chunks)", "status": "complete", "detail": matched_keys}
+        )
+    if table_data:
+        steps.append(
+            {"label": f"load_{table_data['query_id']}", "status": "complete", "detail": f"{len(table_data['columns'])} projected columns"}
+        )
+    if hits or table_data:
+        steps.append(
+            {"label": f"LLM Answer · {llm_used}", "status": "complete", "detail": f"Grounded synthesis with {CHAT_MODEL}"}
+        )
+
+    return {
+        "allowed": True,
+        "decision": "ALLOW",
+        "audit_id": audit_id,
+        "role": decision.role,
+        "resource": decision.resource,
+        "reason": decision.reason,
+        "answer": final_answer,
+        "steps": steps,
+        "table": table_data,
+        "hits": hits,
+        "allowed_doc_types": allowed_docs,
+        "models": {"embed": embed_backend, "llm": llm_used},
+    }

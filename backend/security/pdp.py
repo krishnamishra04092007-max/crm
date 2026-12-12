@@ -226,48 +226,16 @@ RESTRICTED_TOPIC_RULES: dict[str, list[tuple[re.Pattern[str], str]]] = {
     "manager": [],
 }
 
-SQL_TEMPLATES: dict[str, dict[str, Any]] = {
+SQL_ACCESS_RULES: dict[str, dict[str, Any]] = {
     "public_catalog": {
         "query_id": "public_catalog",
         "title": "Product Catalog & Price Tiers",
         "description": "Products with category and pricing tier (unit_cost hidden from intern).",
         "resource": "products",
-        "from_clause": "ecom_products p JOIN ecom_categories c ON c.category_id = p.category_id",
-        "where_clause": "",
-        "order_by": "p.base_price DESC",
-        "default_limit": 36,
         "columns_by_role": {
-            "intern": [
-                ("p.sku", "sku"),
-                ("p.name", "product_name"),
-                ("c.name", "category"),
-                ("p.brand", "brand"),
-                ("p.price_tier", "price_tier"),
-                ("p.base_price", "base_price"),
-            ],
-            "analyst": [
-                ("p.product_id", "product_id"),
-                ("p.sku", "sku"),
-                ("p.name", "product_name"),
-                ("c.name", "category"),
-                ("p.brand", "brand"),
-                ("p.price_tier", "price_tier"),
-                ("p.base_price", "base_price"),
-                ("p.unit_cost", "unit_cost"),
-                ("ROUND(p.base_price - p.unit_cost, 2)", "base_margin"),
-            ],
-            "manager": [
-                ("p.product_id", "product_id"),
-                ("p.sku", "sku"),
-                ("p.name", "product_name"),
-                ("c.name", "category"),
-                ("p.brand", "brand"),
-                ("p.price_tier", "price_tier"),
-                ("p.base_price", "base_price"),
-                ("p.unit_cost", "unit_cost"),
-                ("ROUND(p.base_price - p.unit_cost, 2)", "base_margin"),
-                ("p.is_active", "is_active"),
-            ],
+            "intern": ["sku", "product_name", "category", "brand", "price_tier", "base_price"],
+            "analyst": ["product_id", "sku", "product_name", "category", "brand", "price_tier", "base_price", "unit_cost", "base_margin"],
+            "manager": ["product_id", "sku", "product_name", "category", "brand", "price_tier", "base_price", "unit_cost", "base_margin", "is_active"],
         },
     },
     "promotions_overview": {
@@ -275,32 +243,10 @@ SQL_TEMPLATES: dict[str, dict[str, Any]] = {
         "title": "Promotional Campaigns",
         "description": "Active and historical promotional discount campaigns.",
         "resource": "promotions",
-        "from_clause": "ecom_promotions pr",
-        "where_clause": "",
-        "order_by": "pr.starts_at ASC",
-        "default_limit": 20,
         "columns_by_role": {
-            "intern": [
-                ("pr.promo_code", "promo_code"),
-                ("pr.campaign_name", "campaign_name"),
-                ("pr.discount_pct", "discount_pct"),
-                ("pr.starts_at", "starts_at"),
-                ("pr.ends_at", "ends_at"),
-            ],
-            "analyst": [
-                ("pr.promo_code", "promo_code"),
-                ("pr.campaign_name", "campaign_name"),
-                ("pr.discount_pct", "discount_pct"),
-                ("pr.starts_at", "starts_at"),
-                ("pr.ends_at", "ends_at"),
-            ],
-            "manager": [
-                ("pr.promo_code", "promo_code"),
-                ("pr.campaign_name", "campaign_name"),
-                ("pr.discount_pct", "discount_pct"),
-                ("pr.starts_at", "starts_at"),
-                ("pr.ends_at", "ends_at"),
-            ],
+            "intern": ["promo_code", "campaign_name", "discount_pct", "starts_at", "ends_at"],
+            "analyst": ["promo_code", "campaign_name", "discount_pct", "starts_at", "ends_at"],
+            "manager": ["promo_code", "campaign_name", "discount_pct", "starts_at", "ends_at"],
         },
     },
     "product_reviews_summary": {
@@ -308,38 +254,10 @@ SQL_TEMPLATES: dict[str, dict[str, Any]] = {
         "title": "Product Reviews (Verified Purchases)",
         "description": "Recent customer ratings and review titles (customer PII hidden for intern/analyst).",
         "resource": "product_reviews",
-        "from_clause": (
-            "ecom_product_reviews r JOIN ecom_products p ON p.product_id = r.product_id "
-            "JOIN ecom_customers c ON c.customer_id = r.customer_id"
-        ),
-        "where_clause": "",
-        "order_by": "r.reviewed_at DESC",
-        "default_limit": 25,
         "columns_by_role": {
-            "intern": [
-                ("p.sku", "sku"),
-                ("p.name", "product_name"),
-                ("r.rating", "rating"),
-                ("r.review_title", "review_title"),
-                ("substr(r.reviewed_at, 1, 10)", "reviewed_date"),
-            ],
-            "analyst": [
-                ("p.sku", "sku"),
-                ("p.name", "product_name"),
-                ("r.rating", "rating"),
-                ("r.review_title", "review_title"),
-                ("c.segment", "customer_segment"),
-                ("substr(r.reviewed_at, 1, 10)", "reviewed_date"),
-            ],
-            "manager": [
-                ("r.review_id", "review_id"),
-                ("p.sku", "sku"),
-                ("p.name", "product_name"),
-                ("c.full_name", "customer_name"),
-                ("r.rating", "rating"),
-                ("r.review_title", "review_title"),
-                ("r.reviewed_at", "reviewed_at"),
-            ],
+            "intern": ["sku", "product_name", "rating", "review_title", "reviewed_date"],
+            "analyst": ["sku", "product_name", "rating", "review_title", "customer_segment", "reviewed_date"],
+            "manager": ["review_id", "sku", "product_name", "customer_name", "rating", "review_title", "reviewed_at"],
         },
     },
     "monthly_revenue_trend": {
@@ -347,36 +265,10 @@ SQL_TEMPLATES: dict[str, dict[str, Any]] = {
         "title": "Monthly Revenue Trend (9 Months)",
         "description": "Monthly e-commerce sales totals and MoM growth across 2026.",
         "resource": "v_monthly_revenue_trend",
-        "from_clause": "v_monthly_revenue_trend m",
-        "where_clause": "",
-        "order_by": "m.sales_month ASC",
-        "default_limit": 12,
         "columns_by_role": {
-            "intern": [
-                ("m.sales_month", "sales_month"),
-                ("m.total_orders", "total_orders"),
-                ("m.net_merchandise_sales", "net_merchandise_sales"),
-                ("m.avg_order_value", "avg_order_value"),
-            ],
-            "analyst": [
-                ("m.sales_month", "sales_month"),
-                ("m.total_orders", "total_orders"),
-                ("m.unique_customers", "unique_customers"),
-                ("m.net_merchandise_sales", "net_merchandise_sales"),
-                ("m.gross_billed_amount", "gross_billed_amount"),
-                ("m.avg_order_value", "avg_order_value"),
-                ("m.mom_growth_pct", "mom_growth_pct"),
-            ],
-            "manager": [
-                ("m.sales_month", "sales_month"),
-                ("m.total_orders", "total_orders"),
-                ("m.unique_customers", "unique_customers"),
-                ("m.net_merchandise_sales", "net_merchandise_sales"),
-                ("m.gross_billed_amount", "gross_billed_amount"),
-                ("m.avg_order_value", "avg_order_value"),
-                ("m.prev_month_sales", "prev_month_sales"),
-                ("m.mom_growth_pct", "mom_growth_pct"),
-            ],
+            "intern": ["sales_month", "total_orders", "net_merchandise_sales", "avg_order_value"],
+            "analyst": ["sales_month", "total_orders", "unique_customers", "net_merchandise_sales", "gross_billed_amount", "avg_order_value", "mom_growth_pct"],
+            "manager": ["sales_month", "total_orders", "unique_customers", "net_merchandise_sales", "gross_billed_amount", "avg_order_value", "prev_month_sales", "mom_growth_pct"],
         },
     },
     "monthly_product_sales": {
@@ -384,46 +276,10 @@ SQL_TEMPLATES: dict[str, dict[str, Any]] = {
         "title": "Monthly Product Sales",
         "description": "Per-month product sales (cost/margin columns hidden from intern).",
         "resource": "v_monthly_product_sales",
-        "from_clause": "v_monthly_product_sales mp",
-        "where_clause": "",
-        "order_by": "mp.sales_month DESC, mp.total_revenue DESC",
-        "default_limit": 30,
         "columns_by_role": {
-            "intern": [
-                ("mp.sales_month", "sales_month"),
-                ("mp.category_name", "category_name"),
-                ("mp.sku", "sku"),
-                ("mp.product_name", "product_name"),
-                ("mp.price_tier", "price_tier"),
-                ("mp.units_sold", "units_sold"),
-                ("mp.total_revenue", "total_revenue"),
-            ],
-            "analyst": [
-                ("mp.sales_month", "sales_month"),
-                ("mp.category_name", "category_name"),
-                ("mp.sku", "sku"),
-                ("mp.product_name", "product_name"),
-                ("mp.price_tier", "price_tier"),
-                ("mp.order_count", "order_count"),
-                ("mp.units_sold", "units_sold"),
-                ("mp.avg_selling_price", "avg_selling_price"),
-                ("mp.total_revenue", "total_revenue"),
-                ("mp.total_gross_profit", "total_gross_profit"),
-            ],
-            "manager": [
-                ("mp.sales_month", "sales_month"),
-                ("mp.category_name", "category_name"),
-                ("mp.sku", "sku"),
-                ("mp.product_name", "product_name"),
-                ("mp.price_tier", "price_tier"),
-                ("mp.order_count", "order_count"),
-                ("mp.units_sold", "units_sold"),
-                ("mp.min_selling_price", "min_selling_price"),
-                ("mp.avg_selling_price", "avg_selling_price"),
-                ("mp.max_selling_price", "max_selling_price"),
-                ("mp.total_revenue", "total_revenue"),
-                ("mp.total_gross_profit", "total_gross_profit"),
-            ],
+            "intern": ["sales_month", "category_name", "sku", "product_name", "price_tier", "units_sold", "total_revenue"],
+            "analyst": ["sales_month", "category_name", "sku", "product_name", "price_tier", "order_count", "units_sold", "avg_selling_price", "total_revenue", "total_gross_profit"],
+            "manager": ["sales_month", "category_name", "sku", "product_name", "price_tier", "order_count", "units_sold", "min_selling_price", "avg_selling_price", "max_selling_price", "total_revenue", "total_gross_profit"],
         },
     },
     "sales_summary": {
@@ -431,40 +287,9 @@ SQL_TEMPLATES: dict[str, dict[str, Any]] = {
         "title": "Granular Sales Summary View",
         "description": "Line-item commercial sales view (analyst & manager only; customer_id masked for analyst).",
         "resource": "v_sales_summary",
-        "from_clause": "v_sales_summary vs",
-        "where_clause": "",
-        "order_by": "vs.order_date DESC",
-        "default_limit": 25,
         "columns_by_role": {
-            "analyst": [
-                ("vs.order_number", "order_number"),
-                ("vs.sales_month", "sales_month"),
-                ("vs.sales_channel", "sales_channel"),
-                ("vs.customer_segment", "customer_segment"),
-                ("vs.customer_country", "customer_country"),
-                ("vs.warehouse_code", "warehouse_code"),
-                ("vs.sku", "sku"),
-                ("vs.product_name", "product_name"),
-                ("vs.quantity", "quantity"),
-                ("vs.unit_price_at_sale", "unit_price_at_sale"),
-                ("vs.net_item_revenue", "net_item_revenue"),
-                ("vs.gross_profit", "gross_profit"),
-            ],
-            "manager": [
-                ("vs.order_id", "order_id"),
-                ("vs.order_number", "order_number"),
-                ("vs.order_date", "order_date"),
-                ("vs.customer_id", "customer_id"),
-                ("vs.customer_segment", "customer_segment"),
-                ("vs.warehouse_code", "warehouse_code"),
-                ("vs.promo_code", "promo_code"),
-                ("vs.sku", "sku"),
-                ("vs.quantity", "quantity"),
-                ("vs.unit_price_at_sale", "unit_price_at_sale"),
-                ("vs.unit_cost_at_sale", "unit_cost_at_sale"),
-                ("vs.net_item_revenue", "net_item_revenue"),
-                ("vs.gross_profit", "gross_profit"),
-            ],
+            "analyst": ["order_number", "sales_month", "sales_channel", "customer_segment", "customer_country", "warehouse_code", "sku", "product_name", "quantity", "unit_price_at_sale", "net_item_revenue", "gross_profit"],
+            "manager": ["order_id", "order_number", "order_date", "customer_id", "customer_segment", "warehouse_code", "promo_code", "sku", "quantity", "unit_price_at_sale", "unit_cost_at_sale", "net_item_revenue", "gross_profit"],
         },
     },
     "price_history": {
@@ -472,27 +297,9 @@ SQL_TEMPLATES: dict[str, dict[str, Any]] = {
         "title": "Product Price History",
         "description": "Internal catalog price revisions and markdown dates (analyst & manager only).",
         "resource": "product_price_history",
-        "from_clause": "ecom_price_history ph JOIN ecom_products p ON p.product_id = ph.product_id",
-        "where_clause": "",
-        "order_by": "ph.effective_from DESC, p.sku ASC",
-        "default_limit": 40,
         "columns_by_role": {
-            "analyst": [
-                ("p.sku", "sku"),
-                ("p.name", "product_name"),
-                ("ph.unit_price", "unit_price"),
-                ("ph.effective_from", "effective_from"),
-                ("ph.effective_to", "effective_to"),
-                ("ph.reason", "reason"),
-            ],
-            "manager": [
-                ("p.sku", "sku"),
-                ("p.name", "product_name"),
-                ("ph.unit_price", "unit_price"),
-                ("ph.effective_from", "effective_from"),
-                ("ph.effective_to", "effective_to"),
-                ("ph.reason", "reason"),
-            ],
+            "analyst": ["sku", "product_name", "unit_price", "effective_from", "effective_to", "reason"],
+            "manager": ["sku", "product_name", "unit_price", "effective_from", "effective_to", "reason"],
         },
     },
     "inventory_levels": {
@@ -500,30 +307,9 @@ SQL_TEMPLATES: dict[str, dict[str, Any]] = {
         "title": "Warehouse Inventory Levels",
         "description": "Stock on hand and reorder thresholds per warehouse (analyst & manager only).",
         "resource": "inventory",
-        "from_clause": (
-            "ecom_inventory i JOIN ecom_warehouses w ON w.warehouse_id = i.warehouse_id "
-            "JOIN ecom_products p ON p.product_id = i.product_id"
-        ),
-        "where_clause": "",
-        "order_by": "i.stock_on_hand ASC",
-        "default_limit": 36,
         "columns_by_role": {
-            "analyst": [
-                ("w.code", "warehouse_code"),
-                ("w.region", "region"),
-                ("p.sku", "sku"),
-                ("p.name", "product_name"),
-                ("i.stock_on_hand", "stock_on_hand"),
-                ("i.reorder_point", "reorder_point"),
-            ],
-            "manager": [
-                ("w.code", "warehouse_code"),
-                ("w.region", "region"),
-                ("p.sku", "sku"),
-                ("p.name", "product_name"),
-                ("i.stock_on_hand", "stock_on_hand"),
-                ("i.reorder_point", "reorder_point"),
-            ],
+            "analyst": ["warehouse_code", "region", "sku", "product_name", "stock_on_hand", "reorder_point"],
+            "manager": ["warehouse_code", "region", "sku", "product_name", "stock_on_hand", "reorder_point"],
         },
     },
     "orders_line_items": {
@@ -531,39 +317,9 @@ SQL_TEMPLATES: dict[str, dict[str, Any]] = {
         "title": "Orders & Line Items",
         "description": "Order header and item pricing records (customer_id omitted for analyst).",
         "resource": "orders+order_items",
-        "from_clause": (
-            "ecom_order_items oi JOIN ecom_orders o ON o.order_id = oi.order_id "
-            "JOIN ecom_products p ON p.product_id = oi.product_id"
-        ),
-        "where_clause": "",
-        "order_by": "o.order_date DESC, oi.order_item_id DESC",
-        "default_limit": 30,
         "columns_by_role": {
-            "analyst": [
-                ("o.order_number", "order_number"),
-                ("o.order_status", "order_status"),
-                ("o.sales_channel", "sales_channel"),
-                ("substr(o.order_date, 1, 10)", "order_date"),
-                ("p.sku", "sku"),
-                ("oi.quantity", "quantity"),
-                ("oi.unit_price_at_sale", "unit_price_at_sale"),
-                ("oi.item_discount", "item_discount"),
-                ("oi.line_total", "line_total"),
-            ],
-            "manager": [
-                ("o.order_id", "order_id"),
-                ("o.order_number", "order_number"),
-                ("o.customer_id", "customer_id"),
-                ("o.order_status", "order_status"),
-                ("o.sales_channel", "sales_channel"),
-                ("o.order_date", "order_date"),
-                ("p.sku", "sku"),
-                ("oi.quantity", "quantity"),
-                ("oi.unit_price_at_sale", "unit_price_at_sale"),
-                ("oi.unit_cost_at_sale", "unit_cost_at_sale"),
-                ("oi.item_discount", "item_discount"),
-                ("oi.line_total", "line_total"),
-            ],
+            "analyst": ["order_number", "order_status", "sales_channel", "order_date", "sku", "quantity", "unit_price_at_sale", "item_discount", "line_total"],
+            "manager": ["order_id", "order_number", "customer_id", "order_status", "sales_channel", "order_date", "sku", "quantity", "unit_price_at_sale", "unit_cost_at_sale", "item_discount", "line_total"],
         },
     },
     "customer_pii": {
@@ -571,20 +327,8 @@ SQL_TEMPLATES: dict[str, dict[str, Any]] = {
         "title": "Customer PII Records",
         "description": "Customer full names, emails, cities, and acquisition channels (manager only).",
         "resource": "customers",
-        "from_clause": "ecom_customers c",
-        "where_clause": "",
-        "order_by": "c.customer_id ASC",
-        "default_limit": 30,
         "columns_by_role": {
-            "manager": [
-                ("c.customer_id", "customer_id"),
-                ("c.full_name", "full_name"),
-                ("c.email", "email"),
-                ("c.segment", "segment"),
-                ("c.city", "city"),
-                ("c.country", "country"),
-                ("c.signup_date", "signup_date"),
-            ],
+            "manager": ["customer_id", "full_name", "email", "segment", "city", "country", "signup_date"],
         },
     },
     "payment_transactions": {
@@ -592,19 +336,8 @@ SQL_TEMPLATES: dict[str, dict[str, Any]] = {
         "title": "Payment Transactions & Settlements",
         "description": "Raw payment methods, statuses, amounts, and settlement timestamps (manager only).",
         "resource": "payments",
-        "from_clause": "ecom_payments pay JOIN ecom_orders o ON o.order_id = pay.order_id",
-        "where_clause": "",
-        "order_by": "pay.payment_id DESC",
-        "default_limit": 30,
         "columns_by_role": {
-            "manager": [
-                ("pay.payment_id", "payment_id"),
-                ("o.order_number", "order_number"),
-                ("pay.payment_method", "payment_method"),
-                ("pay.payment_status", "payment_status"),
-                ("pay.amount_paid", "amount_paid"),
-                ("pay.paid_at", "paid_at"),
-            ],
+            "manager": ["payment_id", "order_number", "payment_method", "payment_status", "amount_paid", "paid_at"],
         },
     },
     "audit_logs_view": {
@@ -612,21 +345,8 @@ SQL_TEMPLATES: dict[str, dict[str, Any]] = {
         "title": "RBAC Audit Logs",
         "description": "PEP allow/deny audit trail (manager only).",
         "resource": "audit_logs",
-        "from_clause": "audit_logs a",
-        "where_clause": "",
-        "order_by": "a.event_ts DESC, a.audit_id DESC",
-        "default_limit": 50,
         "columns_by_role": {
-            "manager": [
-                ("a.audit_id", "audit_id"),
-                ("a.event_ts", "event_ts"),
-                ("a.actor_role", "actor_role"),
-                ("a.action", "action"),
-                ("a.resource", "resource"),
-                ("a.decision", "decision"),
-                ("a.reason", "reason"),
-                ("a.result_count", "result_count"),
-            ],
+            "manager": ["audit_id", "event_ts", "actor_role", "action", "resource", "decision", "reason", "result_count"],
         },
     },
 }
@@ -797,8 +517,8 @@ class PolicyDecision:
 
 def evaluate_sql_access(role_input: str, query_id: str) -> PolicyDecision:
     role = validate_role(role_input)
-    tmpl = SQL_TEMPLATES.get(query_id)
-    if not tmpl:
+    rule = SQL_ACCESS_RULES.get(query_id)
+    if not rule:
         return PolicyDecision(
             allowed=False,
             role=role,
@@ -809,14 +529,14 @@ def evaluate_sql_access(role_input: str, query_id: str) -> PolicyDecision:
             allowed_schema_relations=[],
             projected_columns=[],
         )
-    cols = tmpl["columns_by_role"].get(role)
+    cols = rule["columns_by_role"].get(role)
     if not cols:
         return PolicyDecision(
             allowed=False,
             role=role,
             action="sql_query",
-            resource=tmpl["resource"],
-            reason=f"Role '{role}' is denied access to '{tmpl['resource']}' ({query_id}).",
+            resource=rule["resource"],
+            reason=f"Role '{role}' is denied access to '{rule['resource']}' ({query_id}).",
             allowed_doc_types=[],
             allowed_schema_relations=[],
             projected_columns=[],
@@ -825,23 +545,12 @@ def evaluate_sql_access(role_input: str, query_id: str) -> PolicyDecision:
         allowed=True,
         role=role,
         action="sql_query",
-        resource=tmpl["resource"],
-        reason=f"Role '{role}' permitted on '{tmpl['resource']}' with {len(cols)} projected columns.",
+        resource=rule["resource"],
+        reason=f"Role '{role}' permitted on '{rule['resource']}' with {len(cols)} projected columns.",
         allowed_doc_types=list(RAG_DOC_TYPES_BY_ROLE[role]),
         allowed_schema_relations=list(SCHEMA_RELATIONS_BY_ROLE[role]),
-        projected_columns=[alias for _, alias in cols],
+        projected_columns=list(cols),
     )
-
-
-def build_projected_sql(role: str, query_id: str, limit: int | None = None) -> tuple[str, list[str]]:
-    tmpl = SQL_TEMPLATES[query_id]
-    cols = tmpl["columns_by_role"][role]
-    select_exprs = ", ".join(f"{expr} AS {alias}" for expr, alias in cols)
-    columns = [alias for _, alias in cols]
-    row_limit = max(1, min(int(limit), 200)) if limit else tmpl["default_limit"]
-    where_sql = f" WHERE {tmpl['where_clause']}" if tmpl["where_clause"] else ""
-    sql = f"SELECT {select_exprs} FROM {tmpl['from_clause']}{where_sql} ORDER BY {tmpl['order_by']} LIMIT {row_limit}"
-    return sql, columns
 
 
 def evaluate_rag_access(role_input: str, query_text: str, requested_doc_type: str | None = None) -> PolicyDecision:
@@ -975,20 +684,20 @@ def evaluate_crm_access(role_input: str, resource: str, action: str) -> PolicyDe
 
 def get_role_matrix() -> dict[str, Any]:
     sql_templates = []
-    for qid, tmpl in SQL_TEMPLATES.items():
+    for qid, rule in SQL_ACCESS_RULES.items():
         access_by_role = {}
         for role in ROLES:
-            cols = tmpl["columns_by_role"].get(role) or []
+            cols = rule["columns_by_role"].get(role) or []
             access_by_role[role] = {
                 "allowed": bool(cols),
-                "columns": [alias for _, alias in cols],
+                "columns": list(cols),
             }
         sql_templates.append(
             {
                 "query_id": qid,
-                "title": tmpl["title"],
-                "description": tmpl["description"],
-                "resource": tmpl["resource"],
+                "title": rule["title"],
+                "description": rule["description"],
+                "resource": rule["resource"],
                 "access_by_role": access_by_role,
             }
         )

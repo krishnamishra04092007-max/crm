@@ -392,7 +392,7 @@ class Phase2SecurityTests(unittest.TestCase):
         # 3-6. Copilot / RAG POST routes (simulate offline Ollama so tests never wait on network timeouts)
         with (
             patch("backend.vectorstore.sqlite_store.embed_texts_async", side_effect=ConnectionError("offline")),
-            patch("backend.rag.engine.ask_gemma_llm", return_value=(None, "fallback")),
+            patch("backend.query.pipeline.ask_gemma_llm", return_value=(None, "fallback")),
         ):
             ask_res = self.client.post("/api/copilot/ask", headers=intern_h, json={"question": "Show monthly revenue trend"})
             self.assertEqual(ask_res.status_code, 200)
