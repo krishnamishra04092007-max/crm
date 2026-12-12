@@ -604,6 +604,73 @@ class Phase2SecurityTests(unittest.TestCase):
         for row in manager_rows:
             self.assertGreater(len(row["order_date"]), 10)
 
+    def test_15_registered_routes_match_baseline_46(self) -> None:
+        expected_routes = sorted([
+            ("/api/accounts", ("GET",)),
+            ("/api/accounts", ("POST",)),
+            ("/api/accounts/{account_id}", ("DELETE",)),
+            ("/api/activities", ("GET",)),
+            ("/api/activities", ("POST",)),
+            ("/api/activities/{activity_id}", ("DELETE",)),
+            ("/api/activities/{activity_id}", ("PATCH",)),
+            ("/api/attributes", ("DELETE",)),
+            ("/api/attributes", ("GET",)),
+            ("/api/attributes", ("POST",)),
+            ("/api/auth/captcha", ("GET",)),
+            ("/api/auth/session", ("GET",)),
+            ("/api/auth/verify", ("DELETE",)),
+            ("/api/auth/verify", ("POST",)),
+            ("/api/contacts", ("GET",)),
+            ("/api/contacts", ("POST",)),
+            ("/api/contacts/{contact_id}", ("DELETE",)),
+            ("/api/contacts/{contact_id}", ("PATCH",)),
+            ("/api/copilot/ask", ("POST",)),
+            ("/api/copilot/sql", ("POST",)),
+            ("/api/dashboard", ("GET",)),
+            ("/api/deals", ("GET",)),
+            ("/api/deals", ("POST",)),
+            ("/api/deals/{deal_id}", ("DELETE",)),
+            ("/api/deals/{deal_id}", ("GET",)),
+            ("/api/deals/{deal_id}", ("PATCH",)),
+            ("/api/health", ("GET",)),
+            ("/api/leads", ("GET",)),
+            ("/api/leads", ("POST",)),
+            ("/api/leads/{lead_id}", ("DELETE",)),
+            ("/api/leads/{lead_id}", ("PATCH",)),
+            ("/api/leads/{lead_id}/convert", ("POST",)),
+            ("/api/pipelines", ("GET",)),
+            ("/api/pipelines", ("PATCH",)),
+            ("/api/pipelines", ("POST",)),
+            ("/api/products", ("GET",)),
+            ("/api/products", ("POST",)),
+            ("/api/quotes", ("GET",)),
+            ("/api/quotes", ("POST",)),
+            ("/api/quotes/{quote_id}", ("DELETE",)),
+            ("/api/quotes/{quote_id}", ("PATCH",)),
+            ("/api/rag/reindex", ("POST",)),
+            ("/api/rag/search", ("POST",)),
+            ("/api/rbac/audit-logs", ("GET",)),
+            ("/api/rbac/matrix", ("GET",)),
+            ("/api/search", ("GET",)),
+        ])
+        def _iter_routes(routes_list):
+            for r in routes_list:
+                if hasattr(r, "original_router"):
+                    yield from _iter_routes(r.original_router.routes)
+                else:
+                    yield r
+
+        actual_routes = sorted(
+            (
+                r.path,
+                tuple(sorted(m for m in (r.methods or set()) if m not in ("HEAD", "OPTIONS"))),
+            )
+            for r in _iter_routes(app.routes)
+            if hasattr(r, "methods") and r.path.startswith("/api/")
+        )
+        self.assertEqual(len(actual_routes), 46)
+        self.assertEqual(actual_routes, expected_routes)
+
 
 if __name__ == "__main__":
     unittest.main()
