@@ -84,7 +84,7 @@ const PAGE_META: Record<string, { title: string; subtitle: string }> = {
 export function CrmShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { session, quickSwitchRole, signOut, openSignInModal } = useRbac();
+  const { session, allowDemoSwitch, quickSwitchRole, signOut, openSignInModal } = useRbac();
 
   const [copilotOpen, setCopilotOpen] = useState(true);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -512,27 +512,31 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
                         {session?.operator_id || "No active session"}
                       </div>
                     </div>
-                    <div className="px-2 pt-1 text-[10px] font-semibold uppercase text-slate-400">
-                      Quick Switch Role
-                    </div>
-                    {(["intern", "analyst", "manager"] as Role[]).map((r) => (
-                      <button
-                        key={r}
-                        onClick={() => {
-                          setRoleMenuOpen(false);
-                          quickSwitchRole(r);
-                        }}
-                        className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium capitalize flex items-center justify-between ${
-                          session?.role === r
-                            ? "bg-emerald-50 text-emerald-800"
-                            : "text-slate-700 hover:bg-slate-50"
-                        }`}
-                      >
-                        <span>{r}</span>
-                        {session?.role === r && <span className="text-[10px] font-semibold">Active</span>}
-                      </button>
-                    ))}
-                    <div className="border-t border-slate-100 pt-1 mt-1 space-y-1">
+                    {allowDemoSwitch && (
+                      <>
+                        <div className="px-2 pt-1 text-[10px] font-semibold uppercase text-slate-400">
+                          Quick Switch Role
+                        </div>
+                        {(["intern", "analyst", "manager"] as Role[]).map((r) => (
+                          <button
+                            key={r}
+                            onClick={() => {
+                              setRoleMenuOpen(false);
+                              quickSwitchRole(r);
+                            }}
+                            className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium capitalize flex items-center justify-between ${
+                              session?.role === r
+                                ? "bg-emerald-50 text-emerald-800"
+                                : "text-slate-700 hover:bg-slate-50"
+                            }`}
+                          >
+                            <span>{r}</span>
+                            {session?.role === r && <span className="text-[10px] font-semibold">Active</span>}
+                          </button>
+                        ))}
+                      </>
+                    )}
+                    <div className={`${allowDemoSwitch ? "border-t border-slate-100 pt-1 mt-1 " : ""}space-y-1`}>
                       <button
                         onClick={() => {
                           setRoleMenuOpen(false);

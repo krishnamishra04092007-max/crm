@@ -21,12 +21,14 @@ import {
 } from "lucide-react";
 import type { Activity, CustomAttribute, Deal, Pipeline, PipelineStage, Quote } from "@/frontend/types";
 import { formatCurrency, formatDateShort, getDaysInStage, isDealRotting } from "@/frontend/lib/format";
+import { useRbac } from "@/frontend/providers/RbacProvider";
 
 type PipelineWithStages = Pipeline & { stages: PipelineStage[] };
 
 export default function DealDetailPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
+  const { session } = useRbac();
   const dealId = Number(params.id);
 
   const [deal, setDeal] = useState<Deal | null>(null);
@@ -60,8 +62,8 @@ export default function DealDetailPage() {
         return;
       }
       const dJson = await dRes.json();
-      const pJson = await pRes.json();
-      const aJson = await aRes.json();
+      const pJson = pRes.ok ? await pRes.json() : { pipelines: [] };
+      const aJson = aRes.ok ? await aRes.json() : { attributes: [] };
       setDeal(dJson.deal);
       setDraftValue(String(dJson.deal?.value ?? 0));
       setActivities(dJson.activities || []);
@@ -74,8 +76,8 @@ export default function DealDetailPage() {
   }, [dealId]);
 
   useEffect(() => {
-    if (dealId) loadDeal();
-  }, [dealId, loadDeal]);
+    if (dealId && session) loadDeal();
+  }, [dealId, session, session?.role, loadDeal]);
 
   const activePipeline = pipelines.find((p) => p.id === deal?.pipeline_id);
 
@@ -197,12 +199,14 @@ export default function DealDetailPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          <Link
-            href={`/quotes?dealId=${deal.id}`}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            <FileText className="w-3.5 h-3.5 text-blue-600" /> Quotes ({quotes.length})
-          </Link>
+          {session?.role !== "intern" && (
+            <Link
+              href={`/quotes?dealId=${deal.id}`}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <FileText className="w-3.5 h-3.5 text-blue-600" /> Quotes ({quotes.length})
+            </Link>
+          )}
           <button
             onClick={handleDeleteDeal}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-rose-200 text-xs font-semibold text-rose-600 hover:bg-rose-50"

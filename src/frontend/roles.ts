@@ -12,7 +12,6 @@ export interface RoleProfile {
   allowed_resources: string[];
   denied_resources: string[];
   display_id: string;
-  demo_pin: string;
   avatar_initials: string;
 }
 
@@ -41,7 +40,6 @@ export const ROLE_PROFILES: Record<Role, RoleProfile> = {
       "audit_logs",
     ],
     display_id: "intern_01@company.local",
-    demo_pin: "INT-2026",
     avatar_initials: "IN",
   },
   analyst: {
@@ -65,7 +63,6 @@ export const ROLE_PROFILES: Record<Role, RoleProfile> = {
       "audit_logs",
     ],
     display_id: "analyst_ops@company.local",
-    demo_pin: "ANL-2026",
     avatar_initials: "AN",
   },
   manager: {
@@ -82,28 +79,6 @@ export const ROLE_PROFILES: Record<Role, RoleProfile> = {
     ],
     denied_resources: [],
     display_id: "manager_lead@company.local",
-    demo_pin: "MGR-2026",
     avatar_initials: "MG",
-  },
-};
-
-export const DEMO_CREDENTIALS: Record<
-  Role,
-  { operator_ids: string[]; display_id: string; pin: string }
-> = {
-  intern: {
-    operator_ids: ["intern_01@company.local", "intern_01", "intern"],
-    display_id: "intern_01@company.local",
-    pin: "INT-2026",
-  },
-  analyst: {
-    operator_ids: ["analyst_ops@company.local", "analyst_ops", "analyst"],
-    display_id: "analyst_ops@company.local",
-    pin: "ANL-2026",
-  },
-  manager: {
-    operator_ids: ["manager_lead@company.local", "manager_lead", "manager"],
-    display_id: "manager_lead@company.local",
-    pin: "MGR-2026",
   },
 };

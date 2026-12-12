@@ -49,16 +49,17 @@ export default function EcommerceSqlExplorerPage() {
   }, []);
 
   useEffect(() => {
+    if (!session) return;
     let active = true;
     fetch("/api/rbac/matrix", { cache: "no-store" })
-      .then((r) => r.json())
+      .then((r) => (r.ok ? r.json() : null))
       .then((m) => {
-        if (active) setTemplates(m.sql_templates || []);
+        if (active && m) setTemplates(m.sql_templates || []);
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [session]);
 
   useEffect(() => {
     if (!session) return;

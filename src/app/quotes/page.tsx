@@ -19,6 +19,7 @@ export default function QuotesAndProductsPage() {
   const { session } = useRbac();
   const [tab, setTab] = useState<"quotes" | "products">("quotes");
   const [quotes, setQuotes] = useState<Quote[]>([]);
+  const [quotesDeniedReason, setQuotesDeniedReason] = useState("");
   const [products, setProducts] = useState<Product[]>([]);
   const [deals, setDeals] = useState<Deal[]>([]);
 
@@ -47,20 +48,36 @@ export default function QuotesAndProductsPage() {
       fetch("/api/products", { cache: "no-store" }),
       fetch("/api/deals", { cache: "no-store" }),
     ]);
-    setQuotes((await qRes.json()).quotes || []);
-    setProducts((await pRes.json()).products || []);
-    setDeals((await dRes.json()).deals || []);
+    if (qRes.status === 403) {
+      const qErr = await qRes.json();
+      setQuotes([]);
+      setQuotesDeniedReason(qErr.reason || qErr.error || "Quotes access is restricted for your role.");
+      setTab("products");
+    } else if (qRes.ok) {
+      setQuotesDeniedReason("");
+      setQuotes((await qRes.json()).quotes || []);
+    }
+    if (pRes.ok) setProducts((await pRes.json()).products || []);
+    if (dRes.ok) setDeals((await dRes.json()).deals || []);
   }, []);
 
   useEffect(() => {
+    if (!session) return;
     let active = true;
     Promise.all([
-      fetch("/api/quotes", { cache: "no-store" }).then((r) => r.json()),
-      fetch("/api/products", { cache: "no-store" }).then((r) => r.json()),
-      fetch("/api/deals", { cache: "no-store" }).then((r) => r.json()),
-    ]).then(([qJson, pJson, dJson]) => {
+      fetch("/api/quotes", { cache: "no-store" }).then(async (r) => ({ status: r.status, ok: r.ok, data: await r.json() })),
+      fetch("/api/products", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { products: [] })),
+      fetch("/api/deals", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { deals: [] })),
+    ]).then(([qRes, pJson, dJson]) => {
       if (!active) return;
-      setQuotes(qJson.quotes || []);
+      if (qRes.status === 403) {
+        setQuotes([]);
+        setQuotesDeniedReason(qRes.data?.reason || qRes.data?.error || "Quotes access is restricted for your role.");
+        setTab("products");
+      } else if (qRes.ok) {
+        setQuotesDeniedReason("");
+        setQuotes(qRes.data?.quotes || []);
+      }
       setProducts(pJson.products || []);
       setDeals(dJson.deals || []);
       const dParam = new URLSearchParams(window.location.search).get("dealId");
@@ -69,7 +86,7 @@ export default function QuotesAndProductsPage() {
     return () => {
       active = false;
     };
-  }, [session?.role]);
+  }, [session, session?.role]);
 
   const handleSelectProductForRow = (idx: number, productId: string) => {
     const prod = products.find((p) => String(p.id) === productId);
@@ -184,24 +201,34 @@ export default function QuotesAndProductsPage() {
           </div>
 
           {tab === "quotes" ? (
-            <button
-              onClick={() => setQuoteModal(true)}
-              className="inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3.5 py-2 rounded-lg"
-            >
-              <Plus className="w-4 h-4" /> New Quote
-            </button>
+            !quotesDeniedReason && (
+              <button
+                onClick={() => setQuoteModal(true)}
+                className="inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3.5 py-2 rounded-lg"
+              >
+                <Plus className="w-4 h-4" /> New Quote
+              </button>
+            )
           ) : (
-            <button
-              onClick={() => setProdModal(true)}
-              className="inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3.5 py-2 rounded-lg"
-            >
-              <Plus className="w-4 h-4" /> Add Product
-            </button>
+            session?.role === "manager" && (
+              <button
+                onClick={() => setProdModal(true)}
+                className="inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3.5 py-2 rounded-lg"
+              >
+                <Plus className="w-4 h-4" /> Add Product
+              </button>
+            )
           )}
         </div>
       </div>
 
       {tab === "quotes" ? (
+        quotesDeniedReason ? (
+          <div className="bg-rose-50 border border-rose-200 rounded-xl p-5 text-xs text-rose-800 space-y-2">
+            <div className="font-bold">ACCESS DENIED (403)</div>
+            <p>{quotesDeniedReason}</p>
+          </div>
+        ) : (
         <div className="space-y-3">
           {quotes.map((q) => (
             <div key={q.id} className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
@@ -275,6 +302,7 @@ export default function QuotesAndProductsPage() {
             </div>
           ))}
         </div>
+        )
       ) : (
         <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
           <table className="w-full text-left border-collapse">

@@ -8,6 +8,7 @@ import type { Role, SessionUser } from "@/frontend/types";
 interface RbacContextValue {
   session: SessionUser | null;
   loading: boolean;
+  allowDemoSwitch: boolean;
   quickSwitchRole: (role: Role) => Promise<void>;
   signOut: () => Promise<void>;
   openSignInModal: () => void;
@@ -24,12 +25,13 @@ export function useRbac() {
 export function RbacProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<SessionUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const [allowDemoSwitch, setAllowDemoSwitch] = useState(false);
   const [showGateway, setShowGateway] = useState(false);
 
   // Sign-in form state
   const [selectedRole, setSelectedRole] = useState<Role>("manager");
   const [operatorId, setOperatorId] = useState(ROLE_PROFILES.manager.display_id);
-  const [pin, setPin] = useState(ROLE_PROFILES.manager.demo_pin);
+  const [pin, setPin] = useState("");
   const [captchaSvg, setCaptchaSvg] = useState("");
   const [captchaToken, setCaptchaToken] = useState("");
   const [captchaInput, setCaptchaInput] = useState("");
@@ -55,8 +57,14 @@ export function RbacProvider({ children }: { children: React.ReactNode }) {
     fetch("/api/auth/session", { cache: "no-store" })
       .then(async (res) => {
         if (!active) return;
-        if (res.ok) {
-          const data = await res.json();
+        let data: { authenticated?: boolean; session?: SessionUser; allow_demo_switch?: boolean } = {};
+        try {
+          data = await res.json();
+        } catch {
+          data = {};
+        }
+        setAllowDemoSwitch(Boolean(data.allow_demo_switch));
+        if (res.ok && data.session) {
           setSession(data.session);
           setShowGateway(false);
         } else {
@@ -76,7 +84,7 @@ export function RbacProvider({ children }: { children: React.ReactNode }) {
   const selectRoleCard = (role: Role) => {
     setSelectedRole(role);
     setOperatorId(ROLE_PROFILES[role].display_id);
-    setPin(ROLE_PROFILES[role].demo_pin);
+    setPin("");
     setAuthError("");
   };
 
@@ -110,6 +118,7 @@ export function RbacProvider({ children }: { children: React.ReactNode }) {
         allowed_doc_types: data.allowed_doc_types,
         allowed_schema_relations: data.allowed_relations,
       });
+      setPin("");
       setShowGateway(false);
     } finally {
       setSubmitting(false);
@@ -117,6 +126,11 @@ export function RbacProvider({ children }: { children: React.ReactNode }) {
   };
 
   const quickSwitchRole = async (role: Role) => {
+    if (!allowDemoSwitch) {
+      setShowGateway(true);
+      loadCaptcha();
+      return;
+    }
     setSubmitting(true);
     setAuthError("");
     try {
@@ -135,6 +149,8 @@ export function RbacProvider({ children }: { children: React.ReactNode }) {
           allowed_schema_relations: data.allowed_relations,
         });
         setShowGateway(false);
+      } else {
+        setAuthError(data.reason || "Quick role switch is disabled.");
       }
     } finally {
       setSubmitting(false);
@@ -144,6 +160,7 @@ export function RbacProvider({ children }: { children: React.ReactNode }) {
   const signOut = async () => {
     await fetch("/api/auth/verify", { method: "DELETE" });
     setSession(null);
+    setPin("");
     setShowGateway(true);
     await loadCaptcha();
   };
@@ -162,7 +179,7 @@ export function RbacProvider({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <RbacContext.Provider value={{ session, loading, quickSwitchRole, signOut, openSignInModal }}>
+    <RbacContext.Provider value={{ session, loading, allowDemoSwitch, quickSwitchRole, signOut, openSignInModal }}>
       {children}
 
       {showGateway && (
@@ -234,9 +251,6 @@ export function RbacProvider({ children }: { children: React.ReactNode }) {
                         <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-mono">
                           ID: {prof.display_id}
                         </span>
-                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-mono">
-                          PIN: {prof.demo_pin}
-                        </span>
                       </div>
                     </div>
                   );
@@ -267,6 +281,7 @@ export function RbacProvider({ children }: { children: React.ReactNode }) {
                       type="password"
                       value={pin}
                       onChange={(e) => setPin(e.target.value)}
+                      placeholder="Enter role PIN"
                       className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-mono"
                     />
                   </div>
@@ -314,25 +329,27 @@ export function RbacProvider({ children }: { children: React.ReactNode }) {
                   </button>
                 </form>
 
-                {/* Instant Quick Switcher matching copilot-rag- */}
-                <div className="pt-3 border-t border-slate-200 space-y-2">
-                  <div className="text-[11px] font-semibold text-slate-500 flex items-center gap-1">
-                    <UserCheck className="w-3.5 h-3.5" /> Quick Role Switcher (Demo Testing)
+                {/* Instant Quick Switcher (shown only when ALLOW_DEMO_SWITCH=true) */}
+                {allowDemoSwitch && (
+                  <div className="pt-3 border-t border-slate-200 space-y-2">
+                    <div className="text-[11px] font-semibold text-slate-500 flex items-center gap-1">
+                      <UserCheck className="w-3.5 h-3.5" /> Quick Role Switcher (Demo Testing)
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(["intern", "analyst", "manager"] as Role[]).map((r) => (
+                        <button
+                          key={r}
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => quickSwitchRole(r)}
+                          className="py-1.5 px-2 rounded-lg bg-white hover:bg-amber-50 border border-slate-200 hover:border-amber-300 text-xs font-semibold text-slate-700 capitalize transition-colors"
+                        >
+                          {r}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {(["intern", "analyst", "manager"] as Role[]).map((r) => (
-                      <button
-                        key={r}
-                        type="button"
-                        disabled={submitting}
-                        onClick={() => quickSwitchRole(r)}
-                        className="py-1.5 px-2 rounded-lg bg-white hover:bg-amber-50 border border-slate-200 hover:border-amber-300 text-xs font-semibold text-slate-700 capitalize transition-colors"
-                      >
-                        {r}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                )}
               </div>
             </div>
           </div>

@@ -27,7 +27,7 @@ interface RoleMatrixData {
 }
 
 export default function RbacSecurityPage() {
-  const { session, quickSwitchRole, openSignInModal } = useRbac();
+  const { session, allowDemoSwitch, quickSwitchRole, openSignInModal } = useRbac();
   const [matrix, setMatrix] = useState<RoleMatrixData | null>(null);
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
   const [logsDeniedReason, setLogsDeniedReason] = useState("");
@@ -45,18 +45,20 @@ export default function RbacSecurityPage() {
   }, []);
 
   useEffect(() => {
+    if (!session) return;
     let active = true;
     fetch("/api/rbac/matrix", { cache: "no-store" })
-      .then((r) => r.json())
+      .then((r) => (r.ok ? r.json() : null))
       .then((m) => {
-        if (active) setMatrix(m);
+        if (active && m) setMatrix(m);
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [session]);
 
   useEffect(() => {
+    if (!session) return;
     let active = true;
     fetch("/api/rbac/audit-logs?limit=50", { cache: "no-store" }).then(async (res) => {
       if (!active) return;
@@ -72,7 +74,7 @@ export default function RbacSecurityPage() {
     return () => {
       active = false;
     };
-  }, [session?.role]);
+  }, [session, session?.role]);
 
   return (
     <div className="max-w-[1340px] mx-auto space-y-5">
@@ -89,19 +91,20 @@ export default function RbacSecurityPage() {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            {(["intern", "analyst", "manager"] as Role[]).map((r) => (
-              <button
-                key={r}
-                onClick={() => quickSwitchRole(r)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold capitalize border transition-colors ${
-                  session?.role === r
-                    ? "bg-amber-400 border-amber-500 text-slate-900"
-                    : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
-                }`}
-              >
-                Switch to {r}
-              </button>
-            ))}
+            {allowDemoSwitch &&
+              (["intern", "analyst", "manager"] as Role[]).map((r) => (
+                <button
+                  key={r}
+                  onClick={() => quickSwitchRole(r)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold capitalize border transition-colors ${
+                    session?.role === r
+                      ? "bg-amber-400 border-amber-500 text-slate-900"
+                      : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  Switch to {r}
+                </button>
+              ))}
             <button
               onClick={openSignInModal}
               className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 text-white"
