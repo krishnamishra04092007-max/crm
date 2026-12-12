@@ -2,25 +2,62 @@
 
 :root {
   --background: #ffffff;
-  --foreground: #171717;
+  --foreground: #0f172a;
+  --rail: #0c1712;
+  --rail-foreground: #f1f5f2;
+  --rail-muted: #93a59c;
+  --rail-accent: rgba(255, 255, 255, 0.08);
+  --rail-border: rgba(255, 255, 255, 0.12);
+  --brand: #059669;
+  --brand-soft: #ecfdf5;
+  --canvas: #f8fafc;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 body {
-  background: var(--background);
+  background: var(--rail);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+/* trycompai/crm inspired forest-ink rail & inset corner-cut workspace sheet */
+.shell-rail-bg {
+  background-color: var(--rail);
+  background-image:
+    radial-gradient(ellipse 90% 55% at 15% 0%, rgba(16, 185, 129, 0.16), transparent 60%),
+    radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+  background-size: 100% 100%, 18px 18px;
+}
+
+@media (min-width: 768px) {
+  .shell-sheet-cut {
+    border-top-left-radius: 18px;
+    box-shadow: -1px 0 0 rgba(15, 23, 42, 0.08), 0 8px 30px rgba(0, 0, 0, 0.16);
+  }
+}
+
+.shadow-subtle-border {
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+/* Subtle custom scrollbars for Kanban lanes & drawers */
+.kanban-scroll::-webkit-scrollbar {
+  height: 8px;
+  width: 6px;
+}
+.kanban-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.kanban-scroll::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+.kanban-scroll::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
 }
