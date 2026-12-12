@@ -4,61 +4,13 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 from typing import Any
-from urllib.parse import urlparse
 
-import httpx
 import numpy as np
 
 from ..db.client import get_connection, rows_to_dicts
+from ..llm.embedder import EMBED_MODEL, embed_texts_async, embed_texts_sync
 from ..security.pep import score_rag_chunk, tokenize_query
-
-OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
-EMBED_MODEL = os.getenv("EMBED_MODEL", "nomic-embed-text:latest")
-EMBED_DIM = 768
-
-
-def is_local_ollama_url(url: str = OLLAMA_URL) -> bool:
-    host = (urlparse(url).hostname or "").lower()
-    return host in {"localhost", "127.0.0.1", "::1"}
-
-
-def _trust_env() -> bool:
-    # Bypass HTTP(S)_PROXY environment variables when talking to localhost Ollama
-    return not is_local_ollama_url(OLLAMA_URL)
-
-
-def _normalize(vecs: np.ndarray) -> np.ndarray:
-    norms = np.linalg.norm(vecs, axis=1, keepdims=True)
-    norms[norms == 0] = 1.0
-    return vecs / norms
-
-
-def embed_texts_sync(texts: list[str]) -> np.ndarray:
-    if not texts:
-        return np.empty((0, EMBED_DIM), dtype=np.float32)
-    with httpx.Client(trust_env=_trust_env(), timeout=60.0) as client:
-        resp = client.post(
-            f"{OLLAMA_URL}/api/embed",
-            json={"model": EMBED_MODEL, "input": texts, "keep_alive": "15m"},
-        )
-        resp.raise_for_status()
-        arr = np.asarray(resp.json()["embeddings"], dtype=np.float32)
-    return _normalize(arr)
-
-
-async def embed_texts_async(texts: list[str]) -> np.ndarray:
-    if not texts:
-        return np.empty((0, EMBED_DIM), dtype=np.float32)
-    async with httpx.AsyncClient(trust_env=_trust_env(), timeout=20.0) as client:
-        resp = await client.post(
-            f"{OLLAMA_URL}/api/embed",
-            json={"model": EMBED_MODEL, "input": texts, "keep_alive": "15m"},
-        )
-        resp.raise_for_status()
-        arr = np.asarray(resp.json()["embeddings"], dtype=np.float32)
-    return _normalize(arr)
 
 
 def index_rag_chunks(force: bool = False, batch_size: int = 32) -> dict[str, Any]:

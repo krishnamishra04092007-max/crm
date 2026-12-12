@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hmac
-import os
 import re
 from typing import Any
 
@@ -331,9 +330,10 @@ async def enforce_rag_search(
 
 
 async def get_health_status() -> dict[str, Any]:
-    from ..rag.vector_store import EMBED_MODEL, OLLAMA_URL, is_local_ollama_url
+    from ..llm.chat_client import CHAT_MODEL
+    from ..llm.embedder import EMBED_MODEL, OLLAMA_URL, is_local_ollama_url
 
-    chat_model = os.getenv("CHAT_MODEL", "gemma4:12b")
+    chat_model = CHAT_MODEL
     sqlite_ok = False
     indexed_chunks = 0
     embedded_chunks = 0

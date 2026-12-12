@@ -1,18 +1,15 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 from typing import Any
 
-import httpx
-
 from ..audit.logger import log_audit_event
 from ..db.client import get_connection, rows_to_dicts
+from ..llm.chat_client import CHAT_MODEL, ask_gemma_llm
+from ..llm.embedder import EMBED_MODEL
 from ..security.pdp import build_projected_sql, evaluate_rag_access, evaluate_sql_access
-from .vector_store import EMBED_MODEL, OLLAMA_URL, is_local_ollama_url, vector_search
-
-CHAT_MODEL = os.getenv("CHAT_MODEL", "gemma4:12b")
+from .vector_store import vector_search
 
 
 def detect_chat_intent(question: str) -> str:
@@ -102,61 +99,6 @@ def build_conversational_reply(intent: str, role: str, question: str) -> str:
 
     joined = "\n• ".join(examples)
     return f"{capabilities_by_role[role]}\n\nYou can ask naturally, for example:\n• {joined}"
-
-
-async def ask_gemma_llm(
-    *,
-    role: str,
-    question: str,
-    history: list[dict[str, str]],
-    context_summary: str | None = None,
-    conversational_only: bool = False,
-) -> tuple[str | None, str]:
-    """Query Ollama `gemma4:12b` cleanly bypassing localhost proxies."""
-    trust_env = not is_local_ollama_url(OLLAMA_URL)
-
-    if conversational_only:
-        system_content = (
-            f'You are Commerce & CRM AI powered by gemma4:12b inside a company CRM + E-Commerce workspace. '
-            f'The user has active RBAC role "{role}". Reply naturally, warmly, and concisely in 1-3 short sentences '
-            "like a helpful teammate. Do NOT dump tables, SKUs, or statistics unless the user asks for them."
-        )
-    else:
-        system_content = (
-            f'You are Commerce & CRM AI inside an enterprise e-commerce + CRM app. The active user has RBAC role "{role}". '
-            "Answer clearly, concisely, and naturally using ONLY the retrieved RBAC-authorized context and SQL rows below. "
-            "Cite concrete SKUs, figures, or deal names when directly relevant, and never invent or leak restricted fields "
-            "outside the caller's role.\n\n"
-            f"Authorized Context:\n{context_summary or 'No additional database records matched.'}"
-        )
-
-    messages = [
-        {"role": "system", "content": system_content},
-        *[{"role": h.get("sender", "user"), "content": h.get("text", "")} for h in history[-6:]],
-        {"role": "user", "content": question},
-    ]
-
-    try:
-        async with httpx.AsyncClient(trust_env=trust_env, timeout=90.0) as client:
-            res = await client.post(
-                f"{OLLAMA_URL}/api/chat",
-                json={
-                    "model": CHAT_MODEL,
-                    "stream": False,
-                    "think": False,
-                    "keep_alive": "15m",
-                    "options": {"num_predict": 320, "temperature": 0.25},
-                    "messages": messages,
-                },
-            )
-            if res.status_code != 200:
-                return None, "fallback"
-            content = (res.json().get("message") or {}).get("content", "").strip()
-            if content:
-                return content, CHAT_MODEL
-            return None, "fallback"
-    except Exception:
-        return None, "fallback"
 
 
 def match_sql_template_for_question(q_lower: str) -> str | None:
