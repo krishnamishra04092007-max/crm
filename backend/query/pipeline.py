@@ -8,7 +8,7 @@ from ..audit.logger import log_audit_event
 from ..db.client import get_connection, rows_to_dicts
 from ..llm.chat_client import CHAT_MODEL, ask_gemma_llm
 from ..llm.embedder import EMBED_MODEL
-from ..security.pdp import evaluate_rag_access, evaluate_sql_access
+from ..policy.pdp import evaluate_rag_access, evaluate_sql_access
 from ..vectorstore.sqlite_store import vector_search
 from .context import (
     build_projected_sql,

@@ -31,12 +31,12 @@ from .crm.repositories import (
 )
 from .db.client import get_connection, row_to_dict
 from .query.pipeline import enforce_rag_ask
-from .security.pdp import (
-    generate_captcha_challenge,
+from .policy.pdp import (
     get_role_matrix,
     get_session_secret,
     is_demo_switch_allowed,
 )
+from .security.pdp import generate_captcha_challenge
 from .security.pep import (
     SESSION_COOKIE_NAME,
     enforce_crm_access,

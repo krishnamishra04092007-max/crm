@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from backend.crm.repositories import mask_activity, mask_contact, mask_text_pii
 from backend.db import client as db_client
 from backend.main import app
+from backend.policy import pdp as policy_pdp
 from backend.security import pdp
 
 
@@ -61,7 +62,7 @@ class Phase2SecurityTests(unittest.TestCase):
         self.client.cookies.clear()
 
     def _auth_headers(self, role: str) -> dict[str, str]:
-        token, _ = pdp.create_session_token(role, pdp.DEMO_CREDENTIALS[role]["display_id"])
+        token, _ = pdp.create_session_token(role, policy_pdp.DEMO_CREDENTIALS[role]["display_id"])
         return {"Authorization": f"Bearer {token}"}
 
     def test_01_tests_use_temp_database_never_real_db(self) -> None:
@@ -73,12 +74,12 @@ class Phase2SecurityTests(unittest.TestCase):
     def test_02_session_secret_required_and_min_32_bytes(self) -> None:
         with patch.dict(os.environ, {"RBAC_SESSION_SECRET": ""}, clear=False):
             with self.assertRaises(RuntimeError) as ctx:
-                pdp.get_session_secret()
+                policy_pdp.get_session_secret()
             self.assertIn("RBAC_SESSION_SECRET", str(ctx.exception))
 
         with patch.dict(os.environ, {"RBAC_SESSION_SECRET": "short-secret"}, clear=False):
             with self.assertRaises(RuntimeError) as ctx2:
-                pdp.get_session_secret()
+                policy_pdp.get_session_secret()
             self.assertIn("32 bytes", str(ctx2.exception))
 
         # Startup check fails when RBAC_SESSION_SECRET is missing/empty even if .env exists
@@ -557,10 +558,10 @@ class Phase2SecurityTests(unittest.TestCase):
         self.assertTrue(all("base_margin" in row for row in body_before["rows"]))
 
         # Remove base_margin & unit_cost from PDP rule -> SQL results immediately drop them
-        orig_cols = list(pdp.SQL_ACCESS_RULES["public_catalog"]["columns_by_role"]["analyst"])
+        orig_cols = list(policy_pdp.SQL_ACCESS_RULES["public_catalog"]["columns_by_role"]["analyst"])
         trimmed_cols = [c for c in orig_cols if c not in ("base_margin", "unit_cost")]
         with patch.dict(
-            pdp.SQL_ACCESS_RULES["public_catalog"]["columns_by_role"],
+            policy_pdp.SQL_ACCESS_RULES["public_catalog"]["columns_by_role"],
             {"analyst": trimmed_cols},
         ):
             res_after = self.client.post(

@@ -10,17 +10,19 @@ from fastapi.responses import JSONResponse
 from ..audit.logger import log_audit_event
 from ..db.client import get_connection, get_db_path, rows_to_dicts
 from ..query.context import build_projected_sql
-from .pdp import (
+from ..policy.pdp import (
     DEMO_CREDENTIALS,
     RAG_DOC_TYPES_BY_ROLE,
     SCHEMA_RELATIONS_BY_ROLE,
-    create_session_token,
     evaluate_crm_access,
     evaluate_rag_access,
     evaluate_sql_access,
     get_demo_pin,
     is_demo_switch_allowed,
     validate_role,
+)
+from .pdp import (
+    create_session_token,
     verify_captcha_challenge,
     verify_session_token,
 )
