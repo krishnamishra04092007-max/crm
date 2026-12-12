@@ -1148,6 +1148,7 @@ async def quotes_create(request: Request, authorization: str | None = Header(def
     _, err = _authorize(request, authorization, "quotes", "create")
     if err:
         return err
+    body = await request.json()
     if not body.get("subject"):
         return JSONResponse({"error": "Quote subject is required"}, status_code=400)
 
