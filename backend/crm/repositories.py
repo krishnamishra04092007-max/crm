@@ -1,12 +1,19 @@
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from typing import Any
 
 from ..db.client import get_connection, row_to_dict, rows_to_dicts
 
+_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+_PHONE_RE = re.compile(
+    r"(?<!\d)(?:\+\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)[\s.-]?|\d{3}[\s.-])\d{3,4}[\s.-]?\d{4}(?!\d)"
+    r"|(?<!\d)\+\d{10,14}(?!\d)"
+)
 
-def _mask_email(email: str | None, role: str) -> str:
+
+def mask_email(email: str | None, role: str) -> str:
     if role == "manager" or not email:
         return email or ""
     parts = email.split("@")
@@ -17,10 +24,77 @@ def _mask_email(email: str | None, role: str) -> str:
     return "restricted@masked"
 
 
-def _mask_phone(phone: str | None, role: str) -> str:
+def mask_phone(phone: str | None, role: str) -> str:
     if role == "manager" or not phone:
         return phone or ""
-    return "•••-•••-" + phone[-4:]
+    digits = re.sub(r"\D", "", phone)
+    tail = digits[-4:] if len(digits) >= 4 else phone[-4:]
+    return "•••-•••-" + tail
+
+
+def mask_text_pii(text: str | None, role: str) -> str:
+    if role == "manager" or not text:
+        return text or ""
+    masked = _EMAIL_RE.sub(lambda m: mask_email(m.group(0), role), text)
+    masked = _PHONE_RE.sub(lambda m: mask_phone(m.group(0), role), masked)
+    return masked
+
+
+def mask_lead(lead: dict[str, Any] | None, role: str) -> dict[str, Any] | None:
+    if not lead:
+        return lead
+    out = dict(lead)
+    out["email"] = mask_email(out.get("email"), role)
+    out["phone"] = mask_phone(out.get("phone"), role)
+    if out.get("notes"):
+        out["notes"] = mask_text_pii(out.get("notes"), role)
+    return out
+
+
+def mask_contact(contact: dict[str, Any] | None, role: str) -> dict[str, Any] | None:
+    if not contact:
+        return contact
+    out = dict(contact)
+    out["email"] = mask_email(out.get("email"), role)
+    out["phone"] = mask_phone(out.get("phone"), role)
+    return out
+
+
+def mask_account(account: dict[str, Any] | None, role: str) -> dict[str, Any] | None:
+    if not account:
+        return account
+    out = dict(account)
+    if out.get("phone"):
+        out["phone"] = mask_phone(out.get("phone"), role)
+    return out
+
+
+def mask_activity(activity: dict[str, Any] | None, role: str) -> dict[str, Any] | None:
+    if not activity:
+        return activity
+    out = dict(activity)
+    if out.get("title"):
+        out["title"] = mask_text_pii(out.get("title"), role)
+    if out.get("description"):
+        out["description"] = mask_text_pii(out.get("description"), role)
+    return out
+
+
+def mask_product(product: dict[str, Any] | None, role: str) -> dict[str, Any] | None:
+    if not product:
+        return product
+    out = dict(product)
+    if role == "intern":
+        out["unit_cost"] = None
+    return out
+
+
+def _mask_email(email: str | None, role: str) -> str:
+    return mask_email(email, role)
+
+
+def _mask_phone(phone: str | None, role: str) -> str:
+    return mask_phone(phone, role)
 
 
 def _days_since(iso_str: str | None) -> int:
@@ -154,10 +228,7 @@ def list_leads(*, status: str | None = None, search: str | None = None, role: st
         rows = rows_to_dicts(
             conn.execute(f"SELECT * FROM leads {where_sql} ORDER BY score DESC, id DESC", params).fetchall()
         )
-        for l in rows:
-            l["email"] = _mask_email(l.get("email"), role)
-            l["phone"] = _mask_phone(l.get("phone"), role)
-        return rows
+        return [mask_lead(l, role) for l in rows if l is not None]
     finally:
         conn.close()
 
@@ -184,26 +255,25 @@ def list_contacts(search: str | None = None, role: str = "manager") -> list[dict
                 params,
             ).fetchall()
         )
-        for c in rows:
-            c["email"] = _mask_email(c.get("email"), role)
-            c["phone"] = _mask_phone(c.get("phone"), role)
-        return rows
+        return [mask_contact(c, role) for c in rows if c is not None]
     finally:
         conn.close()
 
 
-def list_accounts(search: str | None = None) -> list[dict[str, Any]]:
+def list_accounts(search: str | None = None, role: str = "manager") -> list[dict[str, Any]]:
     conn = get_connection()
     try:
         if search:
             q = f"%{search}%"
-            return rows_to_dicts(
+            rows = rows_to_dicts(
                 conn.execute(
                     "SELECT * FROM accounts WHERE name LIKE ? OR industry LIKE ? OR city LIKE ? ORDER BY id DESC",
                     (q, q, q),
                 ).fetchall()
             )
-        return rows_to_dicts(conn.execute("SELECT * FROM accounts ORDER BY id DESC").fetchall())
+        else:
+            rows = rows_to_dicts(conn.execute("SELECT * FROM accounts ORDER BY id DESC").fetchall())
+        return [mask_account(a, role) for a in rows if a is not None]
     finally:
         conn.close()
 
@@ -214,6 +284,7 @@ def list_activities(
     lead_id: int | None = None,
     act_type: str | None = None,
     only_open: bool = False,
+    role: str = "manager",
 ) -> list[dict[str, Any]]:
     where: list[str] = []
     params: list[Any] = []
@@ -232,7 +303,7 @@ def list_activities(
     where_sql = f"WHERE {' AND '.join(where)}" if where else ""
     conn = get_connection()
     try:
-        return rows_to_dicts(
+        rows = rows_to_dicts(
             conn.execute(
                 f"""
                 SELECT act.*,
@@ -247,6 +318,7 @@ def list_activities(
                 params,
             ).fetchall()
         )
+        return [mask_activity(a, role) for a in rows if a is not None]
     finally:
         conn.close()
 
@@ -308,7 +380,7 @@ def list_custom_attributes(entity_type: str | None = None) -> list[dict[str, Any
 def get_dashboard_summary(role: str = "manager") -> dict[str, Any]:
     deals = list_deals(role=role)
     leads = list_leads(role=role)
-    activities = list_activities()
+    activities = list_activities(role=role)
     pipelines = list_pipelines()
 
     open_deals = [d for d in deals if not d.get("stage_is_won") and not d.get("stage_is_lost")]

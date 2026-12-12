@@ -22,20 +22,37 @@ from .crm.repositories import (
     list_pipelines,
     list_products,
     list_quotes,
+    mask_account,
+    mask_activity,
+    mask_contact,
+    mask_lead,
+    mask_product,
 )
 from .db.client import get_connection, row_to_dict
 from .rag.engine import enforce_rag_ask
-from .security.pdp import generate_captcha_challenge, get_role_matrix
+from .security.pdp import (
+    generate_captcha_challenge,
+    get_role_matrix,
+    get_session_secret,
+    is_demo_switch_allowed,
+)
 from .security.pep import (
     SESSION_COOKIE_NAME,
+    enforce_crm_access,
     enforce_rag_search,
     enforce_sql_query,
     extract_session,
     get_health_status,
     list_recent_audit_logs,
-    log_audit_event,
     verify_role_credentials,
 )
+
+
+def _get_allowed_origins() -> list[str]:
+    raw = os.getenv("FRONTEND_ORIGIN", "http://localhost:3000")
+    origins = [o.strip().rstrip("/") for o in raw.split(",") if o.strip() and o.strip() != "*"]
+    return origins or ["http://localhost:3000"]
+
 
 app = FastAPI(
     title="CommerceCRM × Copilot-RAG Python Backend",
@@ -44,16 +61,36 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_get_allowed_origins(),
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
+
+
+@app.on_event("startup")
+def _validate_startup_config() -> None:
+    get_session_secret()
 
 
 def _get_session(request: Request, authorization: str | None) -> dict[str, Any] | None:
     cookie_token = request.cookies.get(SESSION_COOKIE_NAME)
     return extract_session(authorization=authorization, cookie_token=cookie_token)
+
+
+def _authorize(
+    request: Request,
+    authorization: str | None,
+    resource: str,
+    action: str,
+) -> tuple[dict[str, Any] | None, JSONResponse | None]:
+    session = _get_session(request, authorization)
+    if not session:
+        return None, JSONResponse({"error": "Missing RBAC session. Please sign in."}, status_code=401)
+    denied = enforce_crm_access(session, resource, action)
+    if denied is not None:
+        return None, denied
+    return session, None
 
 
 # ---------------------------------------------------------------------------
@@ -82,13 +119,14 @@ async def auth_verify(request: Request):
             quick_switch=bool(body.get("quick_switch", False)),
         )
         if not result.get("verified") or not result.get("session_token"):
-            return JSONResponse(result, status_code=401)
+            status_code = int(result.pop("status_code", 401))
+            return JSONResponse(result, status_code=status_code)
 
         resp = JSONResponse(result)
         resp.set_cookie(
             key=SESSION_COOKIE_NAME,
             value=result["session_token"],
-            httponly=False,
+            httponly=True,
             samesite="lax",
             path="/",
             max_age=3600 * 8,
@@ -101,20 +139,24 @@ async def auth_verify(request: Request):
 @app.delete("/api/auth/verify")
 def auth_signout():
     resp = JSONResponse({"signedOut": True})
-    resp.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+    resp.delete_cookie(key=SESSION_COOKIE_NAME, path="/", httponly=True, samesite="lax")
     return resp
 
 
 @app.get("/api/auth/session")
 def auth_session(request: Request, authorization: str | None = Header(default=None)):
     session = _get_session(request, authorization)
+    allow_demo_switch = is_demo_switch_allowed()
     if not session:
-        return JSONResponse({"authenticated": False}, status_code=401)
-    return {"authenticated": True, "session": session}
+        return JSONResponse({"authenticated": False, "allow_demo_switch": allow_demo_switch}, status_code=401)
+    return {"authenticated": True, "session": session, "allow_demo_switch": allow_demo_switch}
 
 
 @app.get("/api/rbac/matrix")
-def rbac_matrix():
+def rbac_matrix(request: Request, authorization: str | None = Header(default=None)):
+    _, err = _authorize(request, authorization, "rbac_matrix", "read")
+    if err:
+        return err
     return get_role_matrix()
 
 
@@ -124,24 +166,9 @@ def rbac_audit_logs(
     limit: int = Query(default=60, ge=1, le=200),
     authorization: str | None = Header(default=None),
 ):
-    session = _get_session(request, authorization)
-    if not session:
-        return JSONResponse({"error": "Missing RBAC session. Please sign in."}, status_code=401)
-    if session["role"] != "manager":
-        reason = f"Role '{session['role']}' is denied access to audit_logs (manager only)."
-        audit_id = log_audit_event(
-            role=session["role"],
-            action="audit_logs_read",
-            resource="audit_logs",
-            decision="DENY",
-            reason=reason,
-            request_detail=f"operator={session['operator_id']}",
-            result_count=0,
-        )
-        return JSONResponse(
-            {"allowed": False, "decision": "DENY", "audit_id": audit_id, "reason": reason, "logs": []},
-            status_code=403,
-        )
+    _, err = _authorize(request, authorization, "audit_logs", "read")
+    if err:
+        return err
     return {"allowed": True, "logs": list_recent_audit_logs(limit)}
 
 
@@ -198,9 +225,9 @@ async def rag_search(request: Request, authorization: str | None = Header(defaul
 
 @app.post("/api/rag/reindex")
 async def rag_reindex(request: Request, authorization: str | None = Header(default=None)):
-    session = _get_session(request, authorization)
-    if not session or session["role"] != "manager":
-        return JSONResponse({"error": "Only Manager role can re-index vector embeddings."}, status_code=403)
+    _, err = _authorize(request, authorization, "rag_reindex", "execute")
+    if err:
+        return err
     from .rag.vector_store import index_rag_chunks
 
     body = await request.json() if request.headers.get("content-length") else {}
@@ -227,9 +254,10 @@ async def copilot_sql(request: Request, authorization: str | None = Header(defau
 # ---------------------------------------------------------------------------
 @app.get("/api/dashboard")
 def dashboard(request: Request, authorization: str | None = Header(default=None)):
-    session = _get_session(request, authorization)
-    role = session["role"] if session else "intern"
-    return get_dashboard_summary(role)
+    session, err = _authorize(request, authorization, "dashboard", "read")
+    if err:
+        return err
+    return get_dashboard_summary(session["role"])
 
 
 @app.get("/api/search")
@@ -238,8 +266,10 @@ def global_search(
     q: str = Query(default=""),
     authorization: str | None = Header(default=None),
 ):
-    session = _get_session(request, authorization)
-    role = session["role"] if session else "intern"
+    session, err = _authorize(request, authorization, "search", "read")
+    if err:
+        return err
+    role = session["role"]
     q_clean = q.strip()
     if not q_clean:
         return {"deals": [], "leads": [], "contacts": [], "accounts": []}
@@ -247,7 +277,7 @@ def global_search(
         "deals": list_deals(search=q_clean, role=role)[:6],
         "leads": list_leads(search=q_clean, role=role)[:6],
         "contacts": list_contacts(search=q_clean, role=role)[:6],
-        "accounts": list_accounts(search=q_clean)[:6],
+        "accounts": list_accounts(search=q_clean, role=role)[:6],
     }
 
 
@@ -263,20 +293,22 @@ def deals_list(
     owner: str | None = None,
     authorization: str | None = Header(default=None),
 ):
-    session = _get_session(request, authorization)
-    role = session["role"] if session else "intern"
-    return {"deals": list_deals(pipeline_id=pipelineId, stage_id=stageId, search=search, owner=owner, role=role)}
+    session, err = _authorize(request, authorization, "deals", "read")
+    if err:
+        return err
+    return {
+        "deals": list_deals(
+            pipeline_id=pipelineId, stage_id=stageId, search=search, owner=owner, role=session["role"]
+        )
+    }
 
 
 @app.post("/api/deals")
 async def deals_create(request: Request, authorization: str | None = Header(default=None)):
-    session = _get_session(request, authorization)
-    role = session["role"] if session else "intern"
-    if role == "intern":
-        return JSONResponse(
-            {"error": "Intern role has read-only catalog/trend access and cannot create deals."},
-            status_code=403,
-        )
+    session, err = _authorize(request, authorization, "deals", "create")
+    if err:
+        return err
+    role = session["role"]
 
     body = await request.json()
     if not body.get("title"):
@@ -348,20 +380,23 @@ async def deals_create(request: Request, authorization: str | None = Header(defa
 
 @app.get("/api/deals/{deal_id}")
 def deal_detail(deal_id: int, request: Request, authorization: str | None = Header(default=None)):
-    session = _get_session(request, authorization)
-    role = session["role"] if session else "intern"
+    session, err = _authorize(request, authorization, "deals", "read")
+    if err:
+        return err
+    role = session["role"]
     deal = get_deal_by_id(deal_id, role)
     if not deal:
         return JSONResponse({"error": "Deal not found"}, status_code=404)
-    return {"deal": deal, "activities": list_activities(deal_id=deal_id), "quotes": list_quotes(deal_id)}
+    quotes = [] if role == "intern" else list_quotes(deal_id)
+    return {"deal": deal, "activities": list_activities(deal_id=deal_id, role=role), "quotes": quotes}
 
 
 @app.patch("/api/deals/{deal_id}")
 async def deal_update(deal_id: int, request: Request, authorization: str | None = Header(default=None)):
-    session = _get_session(request, authorization)
-    role = session["role"] if session else "intern"
-    if role == "intern":
-        return JSONResponse({"error": "Intern role cannot modify deals."}, status_code=403)
+    session, err = _authorize(request, authorization, "deals", "update")
+    if err:
+        return err
+    role = session["role"]
 
     existing = get_deal_by_id(deal_id, role)
     if not existing:
@@ -453,9 +488,9 @@ async def deal_update(deal_id: int, request: Request, authorization: str | None 
 
 @app.delete("/api/deals/{deal_id}")
 def deal_delete(deal_id: int, request: Request, authorization: str | None = Header(default=None)):
-    session = _get_session(request, authorization)
-    if not session or session["role"] != "manager":
-        return JSONResponse({"error": "Only Manager role can delete deals."}, status_code=403)
+    _, err = _authorize(request, authorization, "deals", "delete")
+    if err:
+        return err
     conn = get_connection()
     try:
         conn.execute("DELETE FROM deals WHERE id = ?", (deal_id,))
@@ -466,12 +501,18 @@ def deal_delete(deal_id: int, request: Request, authorization: str | None = Head
 
 
 @app.get("/api/pipelines")
-def pipelines_get():
+def pipelines_get(request: Request, authorization: str | None = Header(default=None)):
+    _, err = _authorize(request, authorization, "pipelines", "read")
+    if err:
+        return err
     return {"pipelines": list_pipelines()}
 
 
 @app.post("/api/pipelines")
-async def pipelines_post(request: Request):
+async def pipelines_post(request: Request, authorization: str | None = Header(default=None)):
+    _, err = _authorize(request, authorization, "pipelines", "create")
+    if err:
+        return err
     body = await request.json()
     conn = get_connection()
     try:
@@ -519,7 +560,10 @@ async def pipelines_post(request: Request):
 
 
 @app.patch("/api/pipelines")
-async def pipelines_patch(request: Request):
+async def pipelines_patch(request: Request, authorization: str | None = Header(default=None)):
+    _, err = _authorize(request, authorization, "pipelines", "update")
+    if err:
+        return err
     body = await request.json()
     conn = get_connection()
     try:
@@ -550,16 +594,17 @@ def leads_get(
     search: str | None = None,
     authorization: str | None = Header(default=None),
 ):
-    session = _get_session(request, authorization)
-    role = session["role"] if session else "intern"
-    return {"leads": list_leads(status=status, search=search, role=role)}
+    session, err = _authorize(request, authorization, "leads", "read")
+    if err:
+        return err
+    return {"leads": list_leads(status=status, search=search, role=session["role"])}
 
 
 @app.post("/api/leads")
 async def leads_create(request: Request, authorization: str | None = Header(default=None)):
-    session = _get_session(request, authorization)
-    if not session or session["role"] == "intern":
-        return JSONResponse({"error": "Intern role cannot create leads."}, status_code=403)
+    session, err = _authorize(request, authorization, "leads", "create")
+    if err:
+        return err
     body = await request.json()
     if not body.get("title") or not body.get("first_name"):
         return JSONResponse({"error": "Title and first name are required"}, status_code=400)
@@ -593,11 +638,14 @@ async def leads_create(request: Request, authorization: str | None = Header(defa
         lead = row_to_dict(conn.execute("SELECT * FROM leads WHERE id = ?", (int(cur.lastrowid),)).fetchone())
     finally:
         conn.close()
-    return JSONResponse({"lead": lead}, status_code=201)
+    return JSONResponse({"lead": mask_lead(lead, session["role"])}, status_code=201)
 
 
 @app.patch("/api/leads/{lead_id}")
-async def lead_update(lead_id: int, request: Request):
+async def lead_update(lead_id: int, request: Request, authorization: str | None = Header(default=None)):
+    session, err = _authorize(request, authorization, "leads", "update")
+    if err:
+        return err
     body = await request.json()
     conn = get_connection()
     try:
@@ -637,11 +685,14 @@ async def lead_update(lead_id: int, request: Request):
         lead = row_to_dict(conn.execute("SELECT * FROM leads WHERE id = ?", (lead_id,)).fetchone())
     finally:
         conn.close()
-    return {"lead": lead}
+    return {"lead": mask_lead(lead, session["role"])}
 
 
 @app.delete("/api/leads/{lead_id}")
-def lead_delete(lead_id: int):
+def lead_delete(lead_id: int, request: Request, authorization: str | None = Header(default=None)):
+    _, err = _authorize(request, authorization, "leads", "delete")
+    if err:
+        return err
     conn = get_connection()
     try:
         conn.execute("DELETE FROM leads WHERE id = ?", (lead_id,))
@@ -652,7 +703,10 @@ def lead_delete(lead_id: int):
 
 
 @app.post("/api/leads/{lead_id}/convert")
-async def lead_convert(lead_id: int, request: Request):
+async def lead_convert(lead_id: int, request: Request, authorization: str | None = Header(default=None)):
+    session, err = _authorize(request, authorization, "leads", "convert")
+    if err:
+        return err
     conn = get_connection()
     try:
         lead = row_to_dict(conn.execute("SELECT * FROM leads WHERE id = ?", (lead_id,)).fetchone())
@@ -771,7 +825,10 @@ async def lead_convert(lead_id: int, request: Request):
     finally:
         conn.close()
 
-    return JSONResponse({"deal": get_deal_by_id(deal_id), "contactId": contact_id, "accountId": account_id}, status_code=201)
+    return JSONResponse(
+        {"deal": get_deal_by_id(deal_id, role=session["role"]), "contactId": contact_id, "accountId": account_id},
+        status_code=201,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -779,16 +836,17 @@ async def lead_convert(lead_id: int, request: Request):
 # ---------------------------------------------------------------------------
 @app.get("/api/contacts")
 def contacts_get(request: Request, search: str | None = None, authorization: str | None = Header(default=None)):
-    session = _get_session(request, authorization)
-    role = session["role"] if session else "intern"
-    return {"contacts": list_contacts(search=search, role=role)}
+    session, err = _authorize(request, authorization, "contacts", "read")
+    if err:
+        return err
+    return {"contacts": list_contacts(search=search, role=session["role"])}
 
 
 @app.post("/api/contacts")
 async def contacts_create(request: Request, authorization: str | None = Header(default=None)):
-    session = _get_session(request, authorization)
-    if not session or session["role"] != "manager":
-        return JSONResponse({"error": "Only Manager role can create contacts with PII."}, status_code=403)
+    session, err = _authorize(request, authorization, "contacts", "create")
+    if err:
+        return err
     body = await request.json()
     if not body.get("first_name"):
         return JSONResponse({"error": "First name is required"}, status_code=400)
@@ -818,11 +876,14 @@ async def contacts_create(request: Request, authorization: str | None = Header(d
         )
     finally:
         conn.close()
-    return JSONResponse({"contact": contact}, status_code=201)
+    return JSONResponse({"contact": mask_contact(contact, session["role"])}, status_code=201)
 
 
 @app.patch("/api/contacts/{contact_id}")
-async def contact_update(contact_id: int, request: Request):
+async def contact_update(contact_id: int, request: Request, authorization: str | None = Header(default=None)):
+    session, err = _authorize(request, authorization, "contacts", "update")
+    if err:
+        return err
     body = await request.json()
     conn = get_connection()
     try:
@@ -858,11 +919,14 @@ async def contact_update(contact_id: int, request: Request):
         )
     finally:
         conn.close()
-    return {"contact": contact}
+    return {"contact": mask_contact(contact, session["role"])}
 
 
 @app.delete("/api/contacts/{contact_id}")
-def contact_delete(contact_id: int):
+def contact_delete(contact_id: int, request: Request, authorization: str | None = Header(default=None)):
+    _, err = _authorize(request, authorization, "contacts", "delete")
+    if err:
+        return err
     conn = get_connection()
     try:
         conn.execute("DELETE FROM contacts WHERE id = ?", (contact_id,))
@@ -873,12 +937,18 @@ def contact_delete(contact_id: int):
 
 
 @app.get("/api/accounts")
-def accounts_get(search: str | None = None):
-    return {"accounts": list_accounts(search=search)}
+def accounts_get(request: Request, search: str | None = None, authorization: str | None = Header(default=None)):
+    session, err = _authorize(request, authorization, "accounts", "read")
+    if err:
+        return err
+    return {"accounts": list_accounts(search=search, role=session["role"])}
 
 
 @app.post("/api/accounts")
-async def accounts_create(request: Request):
+async def accounts_create(request: Request, authorization: str | None = Header(default=None)):
+    session, err = _authorize(request, authorization, "accounts", "create")
+    if err:
+        return err
     body = await request.json()
     if not body.get("name"):
         return JSONResponse({"error": "Account name is required"}, status_code=400)
@@ -903,11 +973,14 @@ async def accounts_create(request: Request):
         account = row_to_dict(conn.execute("SELECT * FROM accounts WHERE id = ?", (int(cur.lastrowid),)).fetchone())
     finally:
         conn.close()
-    return JSONResponse({"account": account}, status_code=201)
+    return JSONResponse({"account": mask_account(account, session["role"])}, status_code=201)
 
 
 @app.delete("/api/accounts/{account_id}")
-def account_delete(account_id: int):
+def account_delete(account_id: int, request: Request, authorization: str | None = Header(default=None)):
+    _, err = _authorize(request, authorization, "accounts", "delete")
+    if err:
+        return err
     conn = get_connection()
     try:
         conn.execute("DELETE FROM accounts WHERE id = ?", (account_id,))
@@ -919,16 +992,28 @@ def account_delete(account_id: int):
 
 @app.get("/api/activities")
 def activities_get(
+    request: Request,
     dealId: int | None = None,
     leadId: int | None = None,
     type: str | None = None,
     onlyOpen: bool = False,
+    authorization: str | None = Header(default=None),
 ):
-    return {"activities": list_activities(deal_id=dealId, lead_id=leadId, act_type=type, only_open=onlyOpen)}
+    session, err = _authorize(request, authorization, "activities", "read")
+    if err:
+        return err
+    return {
+        "activities": list_activities(
+            deal_id=dealId, lead_id=leadId, act_type=type, only_open=onlyOpen, role=session["role"]
+        )
+    }
 
 
 @app.post("/api/activities")
-async def activities_create(request: Request):
+async def activities_create(request: Request, authorization: str | None = Header(default=None)):
+    session, err = _authorize(request, authorization, "activities", "create")
+    if err:
+        return err
     body = await request.json()
     if not body.get("title"):
         return JSONResponse({"error": "Activity title is required"}, status_code=400)
@@ -961,11 +1046,14 @@ async def activities_create(request: Request):
         activity = row_to_dict(conn.execute("SELECT * FROM activities WHERE id = ?", (int(cur.lastrowid),)).fetchone())
     finally:
         conn.close()
-    return JSONResponse({"activity": activity}, status_code=201)
+    return JSONResponse({"activity": mask_activity(activity, session["role"])}, status_code=201)
 
 
 @app.patch("/api/activities/{activity_id}")
-async def activity_update(activity_id: int, request: Request):
+async def activity_update(activity_id: int, request: Request, authorization: str | None = Header(default=None)):
+    session, err = _authorize(request, authorization, "activities", "update")
+    if err:
+        return err
     body = await request.json()
     conn = get_connection()
     try:
@@ -990,11 +1078,14 @@ async def activity_update(activity_id: int, request: Request):
         activity = row_to_dict(conn.execute("SELECT * FROM activities WHERE id = ?", (activity_id,)).fetchone())
     finally:
         conn.close()
-    return {"activity": activity}
+    return {"activity": mask_activity(activity, session["role"])}
 
 
 @app.delete("/api/activities/{activity_id}")
-def activity_delete(activity_id: int):
+def activity_delete(activity_id: int, request: Request, authorization: str | None = Header(default=None)):
+    _, err = _authorize(request, authorization, "activities", "delete")
+    if err:
+        return err
     conn = get_connection()
     try:
         conn.execute("DELETE FROM activities WHERE id = ?", (activity_id,))
@@ -1006,16 +1097,17 @@ def activity_delete(activity_id: int):
 
 @app.get("/api/products")
 def products_get(request: Request, authorization: str | None = Header(default=None)):
-    session = _get_session(request, authorization)
-    role = session["role"] if session else "intern"
-    return {"products": list_products(role)}
+    session, err = _authorize(request, authorization, "products", "read")
+    if err:
+        return err
+    return {"products": list_products(session["role"])}
 
 
 @app.post("/api/products")
 async def products_create(request: Request, authorization: str | None = Header(default=None)):
-    session = _get_session(request, authorization)
-    if not session or session["role"] != "manager":
-        return JSONResponse({"error": "Only Manager role can add products."}, status_code=403)
+    session, err = _authorize(request, authorization, "products", "create")
+    if err:
+        return err
     body = await request.json()
     if not body.get("name") or not body.get("sku"):
         return JSONResponse({"error": "SKU and product name are required"}, status_code=400)
@@ -1036,17 +1128,26 @@ async def products_create(request: Request, authorization: str | None = Header(d
         product = row_to_dict(conn.execute("SELECT * FROM products WHERE id = ?", (int(cur.lastrowid),)).fetchone())
     finally:
         conn.close()
-    return JSONResponse({"product": product}, status_code=201)
+    return JSONResponse({"product": mask_product(product, session["role"])}, status_code=201)
 
 
 @app.get("/api/quotes")
-def quotes_get(dealId: int | None = None):
+def quotes_get(
+    request: Request,
+    dealId: int | None = None,
+    authorization: str | None = Header(default=None),
+):
+    _, err = _authorize(request, authorization, "quotes", "read")
+    if err:
+        return err
     return {"quotes": list_quotes(dealId)}
 
 
 @app.post("/api/quotes")
-async def quotes_create(request: Request):
-    body = await request.json()
+async def quotes_create(request: Request, authorization: str | None = Header(default=None)):
+    _, err = _authorize(request, authorization, "quotes", "create")
+    if err:
+        return err
     if not body.get("subject"):
         return JSONResponse({"error": "Quote subject is required"}, status_code=400)
 
@@ -1118,7 +1219,10 @@ async def quotes_create(request: Request):
 
 
 @app.patch("/api/quotes/{quote_id}")
-async def quote_update(quote_id: int, request: Request):
+async def quote_update(quote_id: int, request: Request, authorization: str | None = Header(default=None)):
+    _, err = _authorize(request, authorization, "quotes", "update")
+    if err:
+        return err
     body = await request.json()
     conn = get_connection()
     try:
@@ -1131,7 +1235,10 @@ async def quote_update(quote_id: int, request: Request):
 
 
 @app.delete("/api/quotes/{quote_id}")
-def quote_delete(quote_id: int):
+def quote_delete(quote_id: int, request: Request, authorization: str | None = Header(default=None)):
+    _, err = _authorize(request, authorization, "quotes", "delete")
+    if err:
+        return err
     conn = get_connection()
     try:
         conn.execute("DELETE FROM quotes WHERE id = ?", (quote_id,))
@@ -1142,12 +1249,22 @@ def quote_delete(quote_id: int):
 
 
 @app.get("/api/attributes")
-def attributes_get(entityType: str | None = None):
+def attributes_get(
+    request: Request,
+    entityType: str | None = None,
+    authorization: str | None = Header(default=None),
+):
+    _, err = _authorize(request, authorization, "attributes", "read")
+    if err:
+        return err
     return {"attributes": list_custom_attributes(entityType)}
 
 
 @app.post("/api/attributes")
-async def attributes_create(request: Request):
+async def attributes_create(request: Request, authorization: str | None = Header(default=None)):
+    _, err = _authorize(request, authorization, "attributes", "create")
+    if err:
+        return err
     body = await request.json()
     if not body.get("label"):
         return JSONResponse({"error": "Label is required"}, status_code=400)
@@ -1187,7 +1304,14 @@ async def attributes_create(request: Request):
 
 
 @app.delete("/api/attributes")
-def attributes_delete(id: int | None = None):
+def attributes_delete(
+    request: Request,
+    id: int | None = None,
+    authorization: str | None = Header(default=None),
+):
+    _, err = _authorize(request, authorization, "attributes", "delete")
+    if err:
+        return err
     if id is None:
         return JSONResponse({"error": "id required"}, status_code=400)
     conn = get_connection()
