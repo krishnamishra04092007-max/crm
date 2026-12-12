@@ -17,7 +17,7 @@ from backend.crm.repositories import mask_activity, mask_contact, mask_text_pii
 from backend.db import client as db_client
 from backend.main import app
 from backend.policy import pdp as policy_pdp
-from backend.security import pdp
+from backend.policy.pep import session as pep_session
 
 
 def _b64u_decode_json(segment: str) -> dict:
@@ -62,7 +62,7 @@ class Phase2SecurityTests(unittest.TestCase):
         self.client.cookies.clear()
 
     def _auth_headers(self, role: str) -> dict[str, str]:
-        token, _ = pdp.create_session_token(role, policy_pdp.DEMO_CREDENTIALS[role]["display_id"])
+        token, _ = pep_session.create_session_token(role, policy_pdp.DEMO_CREDENTIALS[role]["display_id"])
         return {"Authorization": f"Bearer {token}"}
 
     def test_01_tests_use_temp_database_never_real_db(self) -> None:
@@ -181,7 +181,7 @@ class Phase2SecurityTests(unittest.TestCase):
         jti = payload["jti"]
 
         # Read expected answer directly from server-side store for test verification
-        expected_code, _ = pdp._CAPTCHA_STORE[jti]
+        expected_code, _ = pep_session._CAPTCHA_STORE[jti]
 
         with patch.dict(os.environ, {"ALLOW_DEMO_SWITCH": "false"}, clear=False):
             # Wrong PIN fails
@@ -215,7 +215,7 @@ class Phase2SecurityTests(unittest.TestCase):
             # Fresh CAPTCHA + env PIN succeeds and sets HttpOnly cookie
             cap2 = self.client.get("/api/auth/captcha").json()
             jti2 = _b64u_decode_json(cap2["captcha_token"].split(".")[0])["jti"]
-            code2, _ = pdp._CAPTCHA_STORE[jti2]
+            code2, _ = pep_session._CAPTCHA_STORE[jti2]
             ok_res = self.client.post(
                 "/api/auth/verify",
                 json={

@@ -36,13 +36,13 @@ from .policy.pdp import (
     get_session_secret,
     is_demo_switch_allowed,
 )
-from .security.pdp import generate_captcha_challenge
-from .security.pep import (
+from .policy.pep import (
     SESSION_COOKIE_NAME,
     enforce_crm_access,
     enforce_rag_search,
     enforce_sql_query,
     extract_session,
+    generate_captcha_challenge,
     get_health_status,
     verify_role_credentials,
 )

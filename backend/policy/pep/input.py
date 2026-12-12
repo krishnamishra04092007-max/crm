@@ -1,141 +1,15 @@
+"""Input PEP: enforces PDP decisions for CRM, SQL, and RAG endpoints."""
 from __future__ import annotations
 
-import hmac
 from typing import Any
 
 import httpx
-
 from fastapi.responses import JSONResponse
 
-from ..audit.logger import log_audit_event
-from ..db.client import get_connection, get_db_path, rows_to_dicts
-from ..query.context import build_projected_sql
-from ..policy.pdp import (
-    DEMO_CREDENTIALS,
-    RAG_DOC_TYPES_BY_ROLE,
-    SCHEMA_RELATIONS_BY_ROLE,
-    evaluate_crm_access,
-    evaluate_rag_access,
-    evaluate_sql_access,
-    get_demo_pin,
-    is_demo_switch_allowed,
-    validate_role,
-)
-from .pdp import (
-    create_session_token,
-    verify_captcha_challenge,
-    verify_session_token,
-)
-
-SESSION_COOKIE_NAME = "crm_rbac_session"
-
-
-def verify_role_credentials(
-    *,
-    role: str,
-    operator_id: str = "",
-    pin: str = "",
-    captcha_input: str = "",
-    captcha_token: str = "",
-    quick_switch: bool = False,
-) -> dict[str, Any]:
-    normalized_role = validate_role(role)
-    spec = DEMO_CREDENTIALS[normalized_role]
-    resolved_operator = spec["display_id"]
-
-    if quick_switch:
-        if not is_demo_switch_allowed():
-            reason = "Quick role switching is disabled unless ALLOW_DEMO_SWITCH=true."
-            audit_id = log_audit_event(
-                role=normalized_role,
-                action="auth_verify",
-                resource=f"gateway:{normalized_role}",
-                decision="DENY",
-                reason=reason,
-                request_detail=f"operator={resolved_operator}; mode=quick_switch",
-                result_count=0,
-            )
-            return {
-                "verified": False,
-                "decision": "DENY",
-                "status_code": 403,
-                "audit_id": audit_id,
-                "reason": reason,
-            }
-    else:
-        op_clean = (operator_id or "").strip().lower()
-        pin_clean = (pin or "").strip()
-
-        try:
-            verify_captcha_challenge(captcha_token or "", captcha_input or "")
-        except Exception as exc:
-            msg = str(exc) or "Invalid CAPTCHA."
-            audit_id = log_audit_event(
-                role=normalized_role,
-                action="auth_verify",
-                resource=f"gateway:{normalized_role}",
-                decision="DENY",
-                reason=msg,
-                request_detail=f"operator={op_clean or 'blank'}",
-                result_count=0,
-            )
-            return {"verified": False, "decision": "DENY", "status_code": 401, "audit_id": audit_id, "reason": msg}
-
-        expected_pin = get_demo_pin(normalized_role)
-        if not expected_pin or op_clean not in spec["operator_ids"] or not hmac.compare_digest(pin_clean, expected_pin):
-            reason = f"Invalid Operator ID or Security PIN for role '{normalized_role}'."
-            audit_id = log_audit_event(
-                role=normalized_role,
-                action="auth_verify",
-                resource=f"gateway:{normalized_role}",
-                decision="DENY",
-                reason=reason,
-                request_detail=f"operator={op_clean or 'blank'}",
-                result_count=0,
-            )
-            return {"verified": False, "decision": "DENY", "status_code": 401, "audit_id": audit_id, "reason": reason}
-
-        resolved_operator = (operator_id or "").strip()
-
-    token, exp = create_session_token(normalized_role, resolved_operator)
-    mode_note = "Quick Test Switcher" if quick_switch else "Role ID / PIN + CAPTCHA"
-    reason = f"Verified '{resolved_operator}' as '{normalized_role}' via {mode_note}."
-    audit_id = log_audit_event(
-        role=normalized_role,
-        action="auth_verify",
-        resource=f"gateway:{normalized_role}",
-        decision="ALLOW",
-        reason=reason,
-        request_detail=f"operator={resolved_operator}; mode={mode_note}",
-        result_count=1,
-    )
-
-    return {
-        "verified": True,
-        "decision": "ALLOW",
-        "audit_id": audit_id,
-        "session_token": token,
-        "operator_id": resolved_operator,
-        "role": normalized_role,
-        "expires_at": exp,
-        "reason": reason,
-        "allowed_doc_types": list(RAG_DOC_TYPES_BY_ROLE[normalized_role]),
-        "allowed_relations": list(SCHEMA_RELATIONS_BY_ROLE[normalized_role]),
-    }
-
-
-def extract_session(authorization: str | None = None, cookie_token: str | None = None) -> dict[str, Any] | None:
-    token = ""
-    if authorization and authorization.lower().startswith("bearer "):
-        token = authorization[7:].strip()
-    elif cookie_token:
-        token = cookie_token.strip()
-    if not token:
-        return None
-    try:
-        return verify_session_token(token)
-    except Exception:
-        return None
+from ...audit.logger import log_audit_event
+from ...db.client import get_connection, get_db_path
+from ..pdp import evaluate_crm_access, evaluate_rag_access, evaluate_sql_access
+from .retrieval import execute_projected_sql, retrieve_scoped_chunks
 
 
 def enforce_crm_access(session: dict[str, Any], resource: str, action: str) -> JSONResponse | None:
@@ -195,12 +69,7 @@ def enforce_sql_query(
             "sql": None,
         }
 
-    sql, columns = build_projected_sql(decision.projected_columns, query_id, limit, role=decision.role)
-    conn = get_connection()
-    try:
-        rows = rows_to_dicts(conn.execute(sql).fetchall())
-    finally:
-        conn.close()
+    sql, columns, rows = execute_projected_sql(decision, query_id, limit)
 
     audit_id = log_audit_event(
         role=decision.role,
@@ -234,8 +103,6 @@ async def enforce_rag_search(
     doc_type: str | None = None,
     operator_id: str | None = None,
 ) -> dict[str, Any]:
-    from ..vectorstore.sqlite_store import vector_search
-
     decision = evaluate_rag_access(role, query, doc_type)
     detail = f"[{operator_id}] {query}" if operator_id else query
 
@@ -261,12 +128,11 @@ async def enforce_rag_search(
         }
 
     allowed_docs = list(decision.allowed_doc_types)
-    hits, embed_backend = await vector_search(
-        query,
-        top_k=max(1, min(int(top_k or 6), 12)),
+    hits, embed_backend = await retrieve_scoped_chunks(
+        query=query,
+        decision=decision,
+        top_k=top_k,
         doc_type=doc_type,
-        allowed_doc_types=allowed_docs,
-        allowed_schema_relations=list(decision.allowed_schema_relations),
     )
 
     audit_id = log_audit_event(
@@ -293,8 +159,8 @@ async def enforce_rag_search(
 
 
 async def get_health_status() -> dict[str, Any]:
-    from ..llm.chat_client import CHAT_MODEL
-    from ..llm.embedder import EMBED_MODEL, OLLAMA_URL, is_local_ollama_url
+    from ...llm.chat_client import CHAT_MODEL
+    from ...llm.embedder import EMBED_MODEL, OLLAMA_URL, is_local_ollama_url
 
     chat_model = CHAT_MODEL
     sqlite_ok = False
