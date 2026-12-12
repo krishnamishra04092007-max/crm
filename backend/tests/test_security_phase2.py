@@ -379,6 +379,169 @@ class Phase2SecurityTests(unittest.TestCase):
         self.assertEqual(good.headers.get("access-control-allow-origin"), "http://localhost:3000")
         self.assertEqual(good.headers.get("access-control-allow-credentials"), "true")
 
+    def test_12_all_write_routes_succeed_for_allowed_roles(self) -> None:
+        intern_h = self._auth_headers("intern")
+        analyst_h = self._auth_headers("analyst")
+        manager_h = self._auth_headers("manager")
+
+        # 1-2. Auth verify (tested in test_05/06) + DELETE /api/auth/verify
+        signout = self.client.delete("/api/auth/verify")
+        self.assertEqual(signout.status_code, 200)
+        self.assertTrue(signout.json().get("signedOut"))
+
+        # 3-6. Copilot / RAG POST routes (simulate offline Ollama so tests never wait on network timeouts)
+        with (
+            patch("backend.rag.vector_store.embed_texts_async", side_effect=ConnectionError("offline")),
+            patch("backend.rag.engine.ask_gemma_llm", return_value=(None, "fallback")),
+        ):
+            ask_res = self.client.post("/api/copilot/ask", headers=intern_h, json={"question": "Show monthly revenue trend"})
+            self.assertEqual(ask_res.status_code, 200)
+            self.assertTrue(ask_res.json().get("allowed"))
+
+            rag_res = self.client.post("/api/rag/search", headers=intern_h, json={"query": "BaristaPro espresso"})
+            self.assertEqual(rag_res.status_code, 200)
+            self.assertTrue(rag_res.json().get("allowed"))
+
+        reindex_res = self.client.post("/api/rag/reindex", headers=manager_h, json={"force": False})
+        self.assertEqual(reindex_res.status_code, 200)
+        self.assertIn("total_chunks", reindex_res.json())
+
+        sql_res = self.client.post("/api/copilot/sql", headers=intern_h, json={"query_id": "monthly_revenue_trend", "limit": 3})
+        self.assertEqual(sql_res.status_code, 200)
+        self.assertTrue(sql_res.json().get("allowed"))
+
+        # 7-9. Deals POST / PATCH (analyst) / DELETE (manager)
+        d_create = self.client.post("/api/deals", headers=analyst_h, json={"title": "Phase2 Test Deal", "value": 5000})
+        self.assertEqual(d_create.status_code, 201)
+        deal_id = d_create.json()["deal"]["id"]
+
+        d_patch = self.client.patch(f"/api/deals/{deal_id}", headers=analyst_h, json={"value": 7500})
+        self.assertEqual(d_patch.status_code, 200)
+        self.assertEqual(d_patch.json()["deal"]["value"], 7500)
+
+        d_del = self.client.delete(f"/api/deals/{deal_id}", headers=manager_h)
+        self.assertEqual(d_del.status_code, 200)
+        self.assertTrue(d_del.json()["deleted"])
+
+        # 10-11. Pipelines POST / PATCH (manager)
+        p_create = self.client.post("/api/pipelines", headers=manager_h, json={"name": "Phase2 Pipeline", "rotting_days": 21})
+        self.assertEqual(p_create.status_code, 201)
+        pipe_id = p_create.json()["id"]
+
+        p_patch = self.client.patch("/api/pipelines", headers=manager_h, json={"pipeline_id": pipe_id, "rotting_days": 30})
+        self.assertEqual(p_patch.status_code, 200)
+        self.assertTrue(any(p["id"] == pipe_id and p["rotting_days"] == 30 for p in p_patch.json()["pipelines"]))
+
+        # 12-15. Leads POST / PATCH / convert (analyst) / DELETE (manager)
+        l_create = self.client.post(
+            "/api/leads",
+            headers=analyst_h,
+            json={"title": "Phase2 Lead", "first_name": "Sam", "email": "sam@phase2.test", "company": "Phase2 Inc"},
+        )
+        self.assertEqual(l_create.status_code, 201)
+        lead_id = l_create.json()["lead"]["id"]
+
+        l_patch = self.client.patch(f"/api/leads/{lead_id}", headers=analyst_h, json={"status": "Qualified"})
+        self.assertEqual(l_patch.status_code, 200)
+        self.assertEqual(l_patch.json()["lead"]["status"], "Qualified")
+
+        l_conv = self.client.post(f"/api/leads/{lead_id}/convert", headers=analyst_h, json={})
+        self.assertEqual(l_conv.status_code, 201)
+        self.assertIn("deal", l_conv.json())
+
+        l_del = self.client.delete(f"/api/leads/{lead_id}", headers=manager_h)
+        self.assertEqual(l_del.status_code, 200)
+        self.assertTrue(l_del.json()["deleted"])
+
+        # 16-18. Contacts POST / PATCH / DELETE (manager)
+        c_create = self.client.post(
+            "/api/contacts",
+            headers=manager_h,
+            json={"first_name": "Pat", "last_name": "Lee", "email": "pat@phase2.test"},
+        )
+        self.assertEqual(c_create.status_code, 201)
+        contact_id = c_create.json()["contact"]["id"]
+
+        c_patch = self.client.patch(f"/api/contacts/{contact_id}", headers=manager_h, json={"city": "Austin"})
+        self.assertEqual(c_patch.status_code, 200)
+        self.assertEqual(c_patch.json()["contact"]["city"], "Austin")
+
+        c_del = self.client.delete(f"/api/contacts/{contact_id}", headers=manager_h)
+        self.assertEqual(c_del.status_code, 200)
+        self.assertTrue(c_del.json()["deleted"])
+
+        # 19-20. Accounts POST (analyst) / DELETE (manager)
+        acc_create = self.client.post("/api/accounts", headers=analyst_h, json={"name": "Phase2 Account"})
+        self.assertEqual(acc_create.status_code, 201)
+        acc_id = acc_create.json()["account"]["id"]
+
+        acc_del = self.client.delete(f"/api/accounts/{acc_id}", headers=manager_h)
+        self.assertEqual(acc_del.status_code, 200)
+        self.assertTrue(acc_del.json()["deleted"])
+
+        # 21-23. Activities POST / PATCH (analyst) / DELETE (manager)
+        act_create = self.client.post("/api/activities", headers=analyst_h, json={"title": "Phase2 Task", "type": "Task"})
+        self.assertEqual(act_create.status_code, 201)
+        act_id = act_create.json()["activity"]["id"]
+
+        act_patch = self.client.patch(f"/api/activities/{act_id}", headers=analyst_h, json={"is_done": 1})
+        self.assertEqual(act_patch.status_code, 200)
+        self.assertEqual(act_patch.json()["activity"]["is_done"], 1)
+
+        act_del = self.client.delete(f"/api/activities/{act_id}", headers=manager_h)
+        self.assertEqual(act_del.status_code, 200)
+        self.assertTrue(act_del.json()["deleted"])
+
+        # 24. Products POST (manager)
+        prod_create = self.client.post(
+            "/api/products",
+            headers=manager_h,
+            json={"sku": "P2-TEST-999", "name": "Phase2 Widget", "unit_price": 49.0},
+        )
+        self.assertEqual(prod_create.status_code, 201)
+        self.assertEqual(prod_create.json()["product"]["sku"], "P2-TEST-999")
+
+        # 25-27. Quotes POST (analyst & manager) / PATCH (analyst) / DELETE (manager)
+        q_analyst = self.client.post(
+            "/api/quotes",
+            headers=analyst_h,
+            json={
+                "subject": "Phase2 Analyst Quote",
+                "items": [{"name": "Widget", "quantity": 2, "unit_price": 50.0, "discount_pct": 10}],
+            },
+        )
+        self.assertEqual(q_analyst.status_code, 201)
+        quote_id = q_analyst.json()["quote"]["id"]
+        self.assertAlmostEqual(q_analyst.json()["quote"]["grand_total"], 90.0)
+
+        q_mgr = self.client.post(
+            "/api/quotes",
+            headers=manager_h,
+            json={"subject": "Phase2 Manager Quote"},
+        )
+        self.assertEqual(q_mgr.status_code, 201)
+        quote_mgr_id = q_mgr.json()["quote"]["id"]
+
+        q_patch = self.client.patch(f"/api/quotes/{quote_id}", headers=analyst_h, json={"status": "Sent"})
+        self.assertEqual(q_patch.status_code, 200)
+        self.assertEqual(q_patch.json()["quote"]["status"], "Sent")
+
+        self.assertTrue(self.client.delete(f"/api/quotes/{quote_id}", headers=manager_h).json()["deleted"])
+        self.assertTrue(self.client.delete(f"/api/quotes/{quote_mgr_id}", headers=manager_h).json()["deleted"])
+
+        # 28-29. Attributes POST / DELETE (manager)
+        attr_create = self.client.post(
+            "/api/attributes",
+            headers=manager_h,
+            json={"entity_type": "deal", "label": "Phase2 Tier", "field_type": "text"},
+        )
+        self.assertEqual(attr_create.status_code, 201)
+        created_attr = next(a for a in attr_create.json()["attributes"] if a["label"] == "Phase2 Tier")
+
+        attr_del = self.client.delete(f"/api/attributes?id={created_attr['id']}", headers=manager_h)
+        self.assertEqual(attr_del.status_code, 200)
+        self.assertFalse(any(a["id"] == created_attr["id"] for a in attr_del.json()["attributes"]))
+
 
 if __name__ == "__main__":
     unittest.main()
