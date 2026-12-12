@@ -576,6 +576,33 @@ class Phase2SecurityTests(unittest.TestCase):
             self.assertNotIn("unit_cost", body_after["sql"])
             self.assertTrue(all("base_margin" not in row and "unit_cost" not in row for row in body_after["rows"]))
 
+    def test_14_orders_line_items_order_date_date_only_for_analyst(self) -> None:
+        analyst_h = self._auth_headers("analyst")
+        manager_h = self._auth_headers("manager")
+
+        res_analyst = self.client.post(
+            "/api/copilot/sql",
+            headers=analyst_h,
+            json={"query_id": "orders_line_items", "limit": 3},
+        )
+        self.assertEqual(res_analyst.status_code, 200)
+        analyst_rows = res_analyst.json()["rows"]
+        self.assertGreater(len(analyst_rows), 0)
+        for row in analyst_rows:
+            self.assertEqual(len(row["order_date"]), 10)
+            self.assertRegex(row["order_date"], r"^\d{4}-\d{2}-\d{2}$")
+
+        res_manager = self.client.post(
+            "/api/copilot/sql",
+            headers=manager_h,
+            json={"query_id": "orders_line_items", "limit": 3},
+        )
+        self.assertEqual(res_manager.status_code, 200)
+        manager_rows = res_manager.json()["rows"]
+        self.assertGreater(len(manager_rows), 0)
+        for row in manager_rows:
+            self.assertGreater(len(row["order_date"]), 10)
+
 
 if __name__ == "__main__":
     unittest.main()

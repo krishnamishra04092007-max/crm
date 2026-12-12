@@ -172,6 +172,11 @@ SQL_TEMPLATES: dict[str, dict[str, Any]] = {
             "item_discount": "oi.item_discount",
             "line_total": "oi.line_total",
         },
+        "role_expression_overrides": {
+            "analyst": {
+                "order_date": "substr(o.order_date, 1, 10)",
+            },
+        },
     },
     "customer_pii": {
         "from_clause": "ecom_customers c",
@@ -225,10 +230,13 @@ def build_projected_sql(
     projected_columns: list[str],
     query_id: str,
     limit: int | None = None,
+    *,
+    role: str | None = None,
 ) -> tuple[str, list[str]]:
     """Build projected SELECT SQL solely from the column aliases authorized by the PDP."""
     tmpl = SQL_TEMPLATES[query_id]
     col_map = tmpl["column_expressions"]
+    overrides = tmpl.get("role_expression_overrides", {}).get(role or "", {})
     if not projected_columns:
         raise ValueError(f"PDP returned no projected columns for '{query_id}'.")
     select_parts: list[str] = []
@@ -236,7 +244,8 @@ def build_projected_sql(
     for alias in projected_columns:
         if alias not in col_map:
             raise ValueError(f"Unknown projected column '{alias}' for SQL template '{query_id}'.")
-        select_parts.append(f"{col_map[alias]} AS {alias}")
+        expr = overrides.get(alias, col_map[alias])
+        select_parts.append(f"{expr} AS {alias}")
         columns.append(alias)
     row_limit = max(1, min(int(limit), 200)) if limit else tmpl["default_limit"]
     where_sql = f" WHERE {tmpl['where_clause']}" if tmpl["where_clause"] else ""

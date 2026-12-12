@@ -193,7 +193,7 @@ def enforce_sql_query(
             "sql": None,
         }
 
-    sql, columns = build_projected_sql(decision.projected_columns, query_id, limit)
+    sql, columns = build_projected_sql(decision.projected_columns, query_id, limit, role=decision.role)
     conn = get_connection()
     try:
         rows = rows_to_dicts(conn.execute(sql).fetchall())

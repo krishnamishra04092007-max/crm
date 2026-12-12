@@ -117,7 +117,7 @@ async def enforce_rag_ask(
         if not table_data and auto_query_id:
             sql_decision = evaluate_sql_access(decision.role, auto_query_id)
             if sql_decision.allowed:
-                sql, columns = build_projected_sql(sql_decision.projected_columns, auto_query_id, 6)
+                sql, columns = build_projected_sql(sql_decision.projected_columns, auto_query_id, 6, role=sql_decision.role)
                 rows = rows_to_dicts(conn.execute(sql).fetchall())
                 table_data = {
                     "query_id": auto_query_id,
