@@ -1,10 +1,13 @@
 """Policy Decision Point (PDP) package."""
 from .crm_rules import CRM_PERMISSIONS, evaluate_crm_access, get_role_matrix
 from .rag_rules import (
+    CRM_OUTPUT_TABLE_RULES,
+    OUTPUT_RESTRICTED_PATTERNS,
     RAG_DOC_TYPES_BY_ROLE,
     RESTRICTED_TOPIC_RULES,
     SCHEMA_RELATIONS_BY_ROLE,
     evaluate_rag_access,
+    evaluate_rag_output,
 )
 from .roles import (
     DEMO_CREDENTIALS,
@@ -20,8 +23,10 @@ from .roles import (
 from .sql_rules import SQL_ACCESS_RULES, evaluate_sql_access
 
 __all__ = [
+    "CRM_OUTPUT_TABLE_RULES",
     "CRM_PERMISSIONS",
     "DEMO_CREDENTIALS",
+    "OUTPUT_RESTRICTED_PATTERNS",
     "PolicyDecision",
     "RAG_DOC_TYPES_BY_ROLE",
     "RESTRICTED_TOPIC_RULES",
@@ -32,6 +37,7 @@ __all__ = [
     "SQL_ACCESS_RULES",
     "evaluate_crm_access",
     "evaluate_rag_access",
+    "evaluate_rag_output",
     "evaluate_sql_access",
     "get_demo_pin",
     "get_role_matrix",

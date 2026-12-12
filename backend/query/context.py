@@ -4,7 +4,9 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from ..crm.repositories import mask_email, mask_text_pii
 from ..db.client import get_connection, rows_to_dicts
+from ..policy.pdp import evaluate_crm_access
 
 SQL_TEMPLATES: dict[str, dict[str, Any]] = {
     "public_catalog": {
@@ -282,17 +284,6 @@ def match_sql_template_for_question(q_lower: str) -> str | None:
     return None
 
 
-def _mask_email_value(email: str | None, role: str) -> str:
-    if not email:
-        return "—"
-    if role == "manager":
-        return email
-    parts = email.split("@")
-    if len(parts) != 2:
-        return "[masked]"
-    return f"{parts[0][:2]}***@{parts[1]}"
-
-
 def _usd(val: float) -> str:
     return f"${val:,.0f}" if val == int(val) else f"${val:,.2f}"
 
@@ -301,6 +292,8 @@ def query_crm_context_for_question(role: str, q_lower: str) -> tuple[dict[str, A
     conn = get_connection()
     try:
         if re.search(r"\b(lead|leads|convert|inbound|prospect)\b", q_lower):
+            if not evaluate_crm_access(role, "leads", "read").allowed:
+                return None, ""
             raw_leads = rows_to_dicts(
                 conn.execute(
                     """
@@ -312,22 +305,23 @@ def query_crm_context_for_question(role: str, q_lower: str) -> tuple[dict[str, A
             )
             rows = [
                 {
-                    "name": l["name"] or l["title"],
-                    "company": l["company"] or "—",
+                    "name": mask_text_pii(l["name"] or l["title"], role),
+                    "company": mask_text_pii(l["company"] or "—", role),
                     "status": l["status"],
                     "estimated_value": l["estimated_value"],
-                    "email": (l["email"] or "—") if role == "manager" else _mask_email_value(l["email"], role),
+                    "email": mask_email(l["email"], role) or "—",
                 }
                 for l in raw_leads
             ]
             open_cnt = sum(1 for l in raw_leads if l["status"] != "Converted")
             total_est = sum(float(l["estimated_value"] or 0) for l in raw_leads)
-            top_name = (raw_leads[0]["name"] or raw_leads[0]["title"]) if raw_leads else "N/A"
-            top_comp = (raw_leads[0]["company"] or "Independent") if raw_leads else "N/A"
+            top_name = mask_text_pii((raw_leads[0]["name"] or raw_leads[0]["title"]) if raw_leads else "N/A", role)
+            top_comp = mask_text_pii((raw_leads[0]["company"] or "Independent") if raw_leads else "N/A", role)
             top_val = float(raw_leads[0]["estimated_value"] or 0) if raw_leads else 0.0
-            summary = (
+            summary = mask_text_pii(
                 f"There are {len(raw_leads)} B2B leads ({open_cnt} active/unconverted) worth {_usd(total_est)} "
-                f"in estimated pipeline value. Top lead: {top_name} ({top_comp}) at {_usd(top_val)}."
+                f"in estimated pipeline value. Top lead: {top_name} ({top_comp}) at {_usd(top_val)}.",
+                role,
             )
             return (
                 {
@@ -340,6 +334,13 @@ def query_crm_context_for_question(role: str, q_lower: str) -> tuple[dict[str, A
             )
 
         if re.search(r"\b(deal|deals|pipeline|rotting|kanban|won|stage|quote|quotes|account|accounts)\b", q_lower):
+            if not evaluate_crm_access(role, "deals", "read").allowed:
+                return None, ""
+            if re.search(r"\b(quote|quotes)\b", q_lower) and not re.search(
+                r"\b(deal|deals|pipeline|rotting|kanban|won|stage)\b", q_lower
+            ):
+                if not evaluate_crm_access(role, "quotes", "read").allowed:
+                    return None, ""
             deals = rows_to_dicts(
                 conn.execute(
                     """
@@ -368,9 +369,10 @@ def query_crm_context_for_question(role: str, q_lower: str) -> tuple[dict[str, A
             )
             top_deal = open_deals[0] if open_deals else (deals[0] if deals else None)
             top_deal_str = f"{top_deal['title']} ({_usd(float(top_deal['value'] or 0))})" if top_deal else "N/A"
-            summary = (
+            summary = mask_text_pii(
                 f"Currently we have {len(open_deals)} open wholesale/B2B deals totaling {_usd(total_open_val)}"
-                f"{rotting_note}. Largest open deal: {top_deal_str}."
+                f"{rotting_note}. Largest open deal: {top_deal_str}.",
+                role,
             )
             return (
                 {
@@ -379,8 +381,8 @@ def query_crm_context_for_question(role: str, q_lower: str) -> tuple[dict[str, A
                     "columns": ["title", "account_name", "stage", "value"],
                     "rows": [
                         {
-                            "title": d["title"],
-                            "account_name": d["account_name"],
+                            "title": mask_text_pii(d["title"], role),
+                            "account_name": mask_text_pii(d["account_name"], role),
                             "stage": d["stage"],
                             "value": d["value"],
                         }

@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from ...audit.logger import log_audit_event
 from ...db.client import get_connection, get_db_path
 from ..pdp import evaluate_crm_access, evaluate_rag_access, evaluate_sql_access
+from .output import enforce_output_policy
 from .retrieval import execute_projected_sql, retrieve_scoped_chunks
 
 
@@ -56,18 +57,23 @@ def enforce_sql_query(
             request_detail=f"{prefix}query_id={query_id}",
             result_count=0,
         )
-        return {
-            "allowed": False,
-            "decision": "DENY",
-            "audit_id": audit_id,
-            "role": decision.role,
-            "query_id": query_id,
-            "resource": decision.resource,
-            "reason": decision.reason,
-            "columns": [],
-            "rows": [],
-            "sql": None,
-        }
+        return enforce_output_policy(
+            decision.role,
+            {
+                "allowed": False,
+                "decision": "DENY",
+                "audit_id": audit_id,
+                "role": decision.role,
+                "query_id": query_id,
+                "resource": decision.resource,
+                "reason": decision.reason,
+                "columns": [],
+                "rows": [],
+                "sql": None,
+            },
+            operator_id=operator_id,
+            action="sql_query",
+        )
 
     sql, columns, rows = execute_projected_sql(decision, query_id, limit)
 
@@ -81,18 +87,23 @@ def enforce_sql_query(
         result_count=len(rows),
     )
 
-    return {
-        "allowed": True,
-        "decision": "ALLOW",
-        "audit_id": audit_id,
-        "role": decision.role,
-        "query_id": query_id,
-        "resource": decision.resource,
-        "reason": decision.reason,
-        "columns": columns,
-        "rows": rows,
-        "sql": sql,
-    }
+    return enforce_output_policy(
+        decision.role,
+        {
+            "allowed": True,
+            "decision": "ALLOW",
+            "audit_id": audit_id,
+            "role": decision.role,
+            "query_id": query_id,
+            "resource": decision.resource,
+            "reason": decision.reason,
+            "columns": columns,
+            "rows": rows,
+            "sql": sql,
+        },
+        operator_id=operator_id,
+        action="sql_query",
+    )
 
 
 async def enforce_rag_search(
@@ -116,16 +127,21 @@ async def enforce_rag_search(
             request_detail=detail,
             result_count=0,
         )
-        return {
-            "allowed": False,
-            "decision": "DENY",
-            "audit_id": audit_id,
-            "role": decision.role,
-            "resource": decision.resource,
-            "reason": decision.reason,
-            "allowed_doc_types": [],
-            "hits": [],
-        }
+        return enforce_output_policy(
+            decision.role,
+            {
+                "allowed": False,
+                "decision": "DENY",
+                "audit_id": audit_id,
+                "role": decision.role,
+                "resource": decision.resource,
+                "reason": decision.reason,
+                "allowed_doc_types": [],
+                "hits": [],
+            },
+            operator_id=operator_id,
+            action="rag_search",
+        )
 
     allowed_docs = list(decision.allowed_doc_types)
     hits, embed_backend = await retrieve_scoped_chunks(
@@ -145,17 +161,22 @@ async def enforce_rag_search(
         result_count=len(hits),
     )
 
-    return {
-        "allowed": True,
-        "decision": "ALLOW",
-        "audit_id": audit_id,
-        "role": decision.role,
-        "resource": decision.resource,
-        "reason": decision.reason,
-        "embed_model": embed_backend,
-        "allowed_doc_types": allowed_docs,
-        "hits": hits,
-    }
+    return enforce_output_policy(
+        decision.role,
+        {
+            "allowed": True,
+            "decision": "ALLOW",
+            "audit_id": audit_id,
+            "role": decision.role,
+            "resource": decision.resource,
+            "reason": decision.reason,
+            "embed_model": embed_backend,
+            "allowed_doc_types": allowed_docs,
+            "hits": hits,
+        },
+        operator_id=operator_id,
+        action="rag_search",
+    )
 
 
 async def get_health_status() -> dict[str, Any]:

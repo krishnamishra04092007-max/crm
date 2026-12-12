@@ -8,7 +8,8 @@ from ..audit.logger import log_audit_event
 from ..db.client import get_connection, rows_to_dicts
 from ..llm.chat_client import CHAT_MODEL, ask_gemma_llm
 from ..llm.embedder import EMBED_MODEL
-from ..policy.pdp import evaluate_rag_access, evaluate_sql_access
+from ..policy.pdp import evaluate_crm_access, evaluate_rag_access, evaluate_sql_access
+from ..policy.pep.output import enforce_output_policy
 from ..vectorstore.sqlite_store import vector_search
 from .context import (
     build_projected_sql,
@@ -41,20 +42,25 @@ async def enforce_rag_ask(
             request_detail=detail,
             result_count=0,
         )
-        return {
-            "allowed": False,
-            "decision": "DENY",
-            "audit_id": audit_id,
-            "role": decision.role,
-            "resource": decision.resource,
-            "reason": decision.reason,
-            "answer": f"ACCESS DENIED [{decision.role.upper()}]: {decision.reason}",
-            "steps": [{"label": f"RBAC PDP Check ({decision.role})", "status": "denied", "detail": decision.reason}],
-            "table": None,
-            "hits": [],
-            "allowed_doc_types": [],
-            "models": {"embed": EMBED_MODEL, "llm": CHAT_MODEL},
-        }
+        return enforce_output_policy(
+            decision.role,
+            {
+                "allowed": False,
+                "decision": "DENY",
+                "audit_id": audit_id,
+                "role": decision.role,
+                "resource": decision.resource,
+                "reason": decision.reason,
+                "answer": f"ACCESS DENIED [{decision.role.upper()}]: {decision.reason}",
+                "steps": [{"label": f"RBAC PDP Check ({decision.role})", "status": "denied", "detail": decision.reason}],
+                "table": None,
+                "hits": [],
+                "allowed_doc_types": [],
+                "models": {"embed": EMBED_MODEL, "llm": CHAT_MODEL},
+            },
+            operator_id=operator_id,
+            action="rag_ask",
+        )
 
     allowed_docs = list(decision.allowed_doc_types)
     intent = detect_chat_intent(question)
@@ -82,20 +88,25 @@ async def enforce_rag_ask(
             request_detail=detail,
             result_count=0,
         )
-        return {
-            "allowed": True,
-            "decision": "ALLOW",
-            "audit_id": audit_id,
-            "role": decision.role,
-            "resource": decision.resource,
-            "reason": decision.reason,
-            "answer": reply,
-            "steps": [],
-            "table": None,
-            "hits": [],
-            "allowed_doc_types": allowed_docs,
-            "models": {"embed": EMBED_MODEL, "llm": llm_used},
-        }
+        return enforce_output_policy(
+            decision.role,
+            {
+                "allowed": True,
+                "decision": "ALLOW",
+                "audit_id": audit_id,
+                "role": decision.role,
+                "resource": decision.resource,
+                "reason": decision.reason,
+                "answer": reply,
+                "steps": [],
+                "table": None,
+                "hits": [],
+                "allowed_doc_types": allowed_docs,
+                "models": {"embed": EMBED_MODEL, "llm": llm_used},
+            },
+            operator_id=operator_id,
+            action="rag_ask",
+        )
 
     # 1. Semantic Vector Retrieval using `nomic-embed-text:latest` scoped strictly to RBAC doc_types
     hits, embed_backend = await vector_search(
@@ -126,14 +137,17 @@ async def enforce_rag_ask(
                     "rows": rows,
                 }
 
-        crm_open_row = conn.execute(
-            """
-            SELECT COUNT(*) AS cnt, ROUND(COALESCE(SUM(d.value), 0), 2) AS val
-            FROM deals d JOIN pipeline_stages ps ON ps.id = d.stage_id
-            WHERE ps.is_won = 0 AND ps.is_lost = 0
-            """
-        ).fetchone()
-        crm_open_deals = dict(crm_open_row) if crm_open_row else {"cnt": 0, "val": 0.0}
+        crm_open_deals = {"cnt": 0, "val": 0.0}
+        deals_authorized = evaluate_crm_access(decision.role, "deals", "read").allowed
+        if deals_authorized:
+            crm_open_row = conn.execute(
+                """
+                SELECT COUNT(*) AS cnt, ROUND(COALESCE(SUM(d.value), 0), 2) AS val
+                FROM deals d JOIN pipeline_stages ps ON ps.id = d.stage_id
+                WHERE ps.is_won = 0 AND ps.is_lost = 0
+                """
+            ).fetchone()
+            crm_open_deals = dict(crm_open_row) if crm_open_row else {"cnt": 0, "val": 0.0}
     finally:
         conn.close()
 
@@ -151,9 +165,10 @@ async def enforce_rag_ask(
                 for h in hits
             )
         )
-    ctx_parts.append(
-        f"CRM Open Pipeline Summary: {crm_open_deals['cnt']} open deals totaling ${float(crm_open_deals['val']):,.0f}."
-    )
+    if deals_authorized:
+        ctx_parts.append(
+            f"CRM Open Pipeline Summary: {crm_open_deals['cnt']} open deals totaling ${float(crm_open_deals['val']):,.0f}."
+        )
 
     llm_answer, llm_used = await ask_gemma_llm(
         role=decision.role,
@@ -201,17 +216,22 @@ async def enforce_rag_ask(
             {"label": f"LLM Answer · {llm_used}", "status": "complete", "detail": f"Grounded synthesis with {CHAT_MODEL}"}
         )
 
-    return {
-        "allowed": True,
-        "decision": "ALLOW",
-        "audit_id": audit_id,
-        "role": decision.role,
-        "resource": decision.resource,
-        "reason": decision.reason,
-        "answer": final_answer,
-        "steps": steps,
-        "table": table_data,
-        "hits": hits,
-        "allowed_doc_types": allowed_docs,
-        "models": {"embed": embed_backend, "llm": llm_used},
-    }
+    return enforce_output_policy(
+        decision.role,
+        {
+            "allowed": True,
+            "decision": "ALLOW",
+            "audit_id": audit_id,
+            "role": decision.role,
+            "resource": decision.resource,
+            "reason": decision.reason,
+            "answer": final_answer,
+            "steps": steps,
+            "table": table_data,
+            "hits": hits,
+            "allowed_doc_types": allowed_docs,
+            "models": {"embed": embed_backend, "llm": llm_used},
+        },
+        operator_id=operator_id,
+        action="rag_ask",
+    )

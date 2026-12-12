@@ -1,7 +1,7 @@
 """Policy Enforcement Point (PEP) package."""
 from .ingestion import authorize_ingestion, tag_document_access
-from .input import enforce_crm_access, enforce_rag_search, enforce_sql_query, get_health_status
 from .output import enforce_output_policy
+from .input import enforce_crm_access, enforce_rag_search, enforce_sql_query, get_health_status
 from .retrieval import execute_projected_sql, retrieve_scoped_chunks
 from .session import (
     SESSION_COOKIE_NAME,
