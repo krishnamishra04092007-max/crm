@@ -9,6 +9,7 @@ import httpx
 
 from fastapi.responses import JSONResponse
 
+from ..audit.logger import log_audit_event
 from ..db.client import get_connection, get_db_path, rows_to_dicts
 from .pdp import (
     DEMO_CREDENTIALS,
@@ -65,31 +66,6 @@ def score_rag_chunk(query: str, chunk: dict[str, Any], tokens: list[str]) -> flo
     if len(norm_q) >= 6 and norm_q in text:
         score += 6.0
     return score
-
-
-def log_audit_event(
-    *,
-    role: str,
-    action: str,
-    resource: str,
-    decision: str,
-    reason: str,
-    request_detail: str = "",
-    result_count: int = 0,
-) -> int:
-    conn = get_connection()
-    try:
-        cur = conn.execute(
-            """
-            INSERT INTO audit_logs (actor_role, action, resource, decision, reason, request_detail, result_count)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (role, action, resource, decision, reason, (request_detail or "")[:1000], int(result_count)),
-        )
-        conn.commit()
-        return int(cur.lastrowid or 0)
-    finally:
-        conn.close()
 
 
 def verify_role_credentials(
@@ -352,25 +328,6 @@ async def enforce_rag_search(
         "allowed_doc_types": allowed_docs,
         "hits": hits,
     }
-
-
-def list_recent_audit_logs(limit: int = 50) -> list[dict[str, Any]]:
-    safe_limit = max(1, min(int(limit), 200))
-    conn = get_connection()
-    try:
-        return rows_to_dicts(
-            conn.execute(
-                """
-                SELECT audit_id, event_ts, actor_role, action, resource, decision, reason, request_detail, result_count
-                FROM audit_logs
-                ORDER BY audit_id DESC
-                LIMIT ?
-                """,
-                (safe_limit,),
-            ).fetchall()
-        )
-    finally:
-        conn.close()
 
 
 async def get_health_status() -> dict[str, Any]:

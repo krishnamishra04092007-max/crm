@@ -10,6 +10,7 @@ from fastapi import FastAPI, Header, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from .audit.logger import list_recent_audit_logs
 from .crm.repositories import (
     get_dashboard_summary,
     get_deal_by_id,
@@ -43,7 +44,6 @@ from .security.pep import (
     enforce_sql_query,
     extract_session,
     get_health_status,
-    list_recent_audit_logs,
     verify_role_credentials,
 )
 

@@ -7,9 +7,9 @@ from typing import Any
 
 import httpx
 
+from ..audit.logger import log_audit_event
 from ..db.client import get_connection, rows_to_dicts
 from ..security.pdp import build_projected_sql, evaluate_rag_access, evaluate_sql_access
-from ..security.pep import log_audit_event
 from .vector_store import EMBED_MODEL, OLLAMA_URL, is_local_ollama_url, vector_search
 
 CHAT_MODEL = os.getenv("CHAT_MODEL", "gemma4:12b")
