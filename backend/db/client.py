@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sqlite3
 import threading
 from pathlib import Path
@@ -10,21 +11,27 @@ DB_PATH = DATABASE_DIR / "ecommerce_crm.sqlite"
 SCHEMA_PATH = DATABASE_DIR / "schema.sql"
 
 _INIT_LOCK = threading.Lock()
-_INITIALIZED = False
+_INITIALIZED_PATH: Path | None = None
+
+
+def get_db_path() -> Path:
+    override = os.getenv("CRM_DB_PATH", "").strip()
+    return Path(override) if override else DB_PATH
 
 
 def get_connection() -> sqlite3.Connection:
-    """Open a WAL-mode SQLite connection to the sole database/ecommerce_crm.sqlite."""
-    global _INITIALIZED
-    DATABASE_DIR.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH), check_same_thread=False)
+    """Open a WAL-mode SQLite connection to the sole database/ecommerce_crm.sqlite (or CRM_DB_PATH in tests)."""
+    global _INITIALIZED_PATH
+    active_path = get_db_path()
+    active_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(active_path), check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode = WAL;")
     conn.execute("PRAGMA foreign_keys = ON;")
 
-    if not _INITIALIZED:
+    if _INITIALIZED_PATH != active_path:
         with _INIT_LOCK:
-            if not _INITIALIZED:
+            if _INITIALIZED_PATH != active_path:
                 if SCHEMA_PATH.is_file():
                     schema_sql = SCHEMA_PATH.read_text(encoding="utf-8")
                     conn.executescript(schema_sql)
@@ -43,7 +50,7 @@ def get_connection() -> sqlite3.Connection:
                 if row and int(row["cnt"]) == 0:
                     from .seed import seed_database
                     seed_database(conn)
-                _INITIALIZED = True
+                _INITIALIZED_PATH = active_path
 
     return conn
 
