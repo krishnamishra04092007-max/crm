@@ -180,7 +180,11 @@ export function RbacProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <RbacContext.Provider value={{ session, loading, allowDemoSwitch, quickSwitchRole, signOut, openSignInModal }}>
-      {children}
+      {session && (
+        <div key={session.role} className="contents">
+          {children}
+        </div>
+      )}
 
       {showGateway && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
