@@ -1,36 +1,137 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# CommerceCRM × Copilot-RAG
 
-## Getting Started
+Full-stack B2B CRM, e-commerce operations platform, and RBAC-governed local AI Copilot built with **Next.js 16.5.1** (`src/`), **Python FastAPI** (`backend/`), **SQLite WAL** (`database/ecommerce_crm.sqlite`), and local **Ollama** (`nomic-embed-text:latest`, `gemma4:12b`).
 
-First, run the development server:
+## Architecture Overview
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+- **Frontend (`src/`)**: Next.js App Router dashboard, CRM pipeline/deals/leads/contacts/accounts/activities/quotes/orders/RBAC pages, proxying `/api/*` requests to FastAPI (`http://127.0.0.1:8000/api/*`).
+- **Backend API (`backend/api/`)**: 46 REST routes split across 13 FastAPI routers registered in [backend/main.py](backend/main.py).
+- **Policy Decision Point (`backend/policy/pdp/`)**: Deny-by-default RBAC rules (`roles.py`, `rag_rules.py`, `sql_rules.py`, `crm_rules.py`) for `intern < analyst < manager`.
+- **Policy Enforcement Point (`backend/policy/pep/`)**:
+  - `session.py`: HMAC-SHA256 `HttpOnly` session cookies, Bearer tokens, server-side CAPTCHA store, `ALLOW_DEMO_SWITCH` gating.
+  - `input.py` & `retrieval.py`: Session/RBAC gate, role-scoped vector pre-filtering, PDP-projected SQL execution, CRM masking.
+  - `ingestion.py` & `output.py`: Ingestion PEP tagging `metadata["access"]` and isolating customer/payment data from `intern`; fail-closed Output PEP scanning `answer`, `table`, and `hits`.
+- **Ingestion & Vector Store (`backend/ingestion/`, `backend/vectorstore/`)**: SQLite-only corpus extraction, deterministic overlapping chunking, and idempotent embedding/upserts in `rag_chunks`.
+
+---
+
+## Setup & Installation
+
+### 1. Environment Variables (`.env`)
+
+Copy `.env.example` to `.env` in the repository root and configure your local values:
+
+```powershell
+Copy-Item .env.example .env
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Required and optional variables loaded by `python-dotenv`:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Variable | Description | Notes |
+| :--- | :--- | :--- |
+| `RBAC_SESSION_SECRET` | HMAC-SHA256 signing secret | **Required at startup**; must be at least 32 characters (`>= 32` bytes). |
+| `DEMO_PIN_INTERN` | Backend PIN for `intern` login | Read from environment by backend only (not exposed in frontend). |
+| `DEMO_PIN_ANALYST` | Backend PIN for `analyst` login | Read from environment by backend only. |
+| `DEMO_PIN_MANAGER` | Backend PIN for `manager` login | Read from environment by backend only. |
+| `ALLOW_DEMO_SWITCH` | Enable quick-switch role buttons | Keep `false` outside local dev (`true` reveals demo quick-switch). |
+| `FRONTEND_ORIGIN` | Allowed FastAPI CORS origin(s) | Comma-separated, defaults to `http://localhost:3000`. |
+| `OLLAMA_URL` | Local Ollama base URL | Defaults to `http://127.0.0.1:11434`. |
+| `EMBED_MODEL` | Embedding model name | Defaults to `nomic-embed-text:latest` (768-dim). |
+| `CHAT_MODEL` | Chat synthesis model name | Defaults to `gemma4:12b`. |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### 2. Python Backend Virtual Environment
 
-## Learn More
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r backend/requirements.txt
+```
 
-To learn more about Next.js, take a look at the following resources:
+Verify the backend imports cleanly in a fresh environment (with `RBAC_SESSION_SECRET` configured in `.env` or environment):
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```powershell
+python -c "import backend.main; print('backend import ok')"
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+### 3. Node Frontend Dependencies
 
-## Deploy on Vercel
+```powershell
+npm install
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+### 4. Local Ollama Setup
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Install [Ollama](https://ollama.com/) and pull the two local models:
+
+```powershell
+ollama pull nomic-embed-text:latest
+ollama pull gemma4:12b
+```
+
+Loopback hosts (`127.0.0.1`, `localhost`, `::1`) automatically bypass system `HTTP_PROXY`/`HTTPS_PROXY` settings in `backend/llm/`. If Ollama is stopped, vector search falls back to lexical scoring and Copilot falls back to deterministic grounded synthesis (`Output PEP` still checks every fallback reply).
+
+---
+
+## RAG Ingestion (SQLite `rag_chunks`)
+
+The ingestion pipeline flows `database -> ingestion PEP -> chunker -> embedder -> rag_chunks`, tagging each chunk's `metadata_json["access"]` with `allowed_roles`, `sensitivity`, and `restricted_from_intern`. Customer and payment data are restricted by PDP so they can never enter `intern`-retrievable `doc_type` scopes. Existing chunks are **never deleted** during ingestion.
+
+Preview changes without writing to the database (`--dry-run`):
+
+```powershell
+python -m backend.ingestion.pipeline --dry-run
+```
+
+Run idempotent ingestion (only embeds new or content-changed chunks, or updates `metadata_json`):
+
+```powershell
+python -m backend.ingestion.pipeline --run
+```
+
+Re-embed all candidate chunks explicitly:
+
+```powershell
+python -m backend.ingestion.pipeline --run --force
+```
+
+To test ingestion safely against a temporary database copy without touching `database/ecommerce_crm.sqlite`, pass `--db <path-to-temp-copy.sqlite>` (or set `CRM_DB_PATH`).
+
+---
+
+## Running the Application
+
+Start both FastAPI (`:8000`) and Next.js (`:3000`) together:
+
+```powershell
+npm run dev
+```
+
+Or run them in separate terminals:
+
+```powershell
+npm run dev:backend
+npm run dev:frontend
+```
+
+Open `http://localhost:3000` in your browser.
+
+---
+
+## Testing & Verification
+
+Tests always clone `database/ecommerce_crm.sqlite` into a temporary directory via `CRM_DB_PATH` and never mutate the repository database.
+
+```powershell
+python -m unittest discover -s backend/tests -v
+python -m pyflakes backend/
+npm run lint
+npm run build
+```
+
+---
+
+## Known Limitations
+
+- **Pattern-Based Output Check**: Output PEP (`backend/policy/pep/output.py` + `evaluate_rag_output`) enforces strict table-column allowlists, RAG `doc_type`/`source_table` checks, PII regexes (emails/phones), and role-specific restricted regex patterns (`OUTPUT_RESTRICTED_PATTERNS`). It is pattern-based rather than a semantic classifier, so novel paraphrasing of non-identifier text outside those patterns is not semantically flagged.
+- **CRM Tables Are Not Ingested**: Transactional CRM tables (`deals`, `leads`, `contacts`, `accounts`, `activities`, `quotes`) are queried live via PDP-authorized and role-masked context helpers (`backend/query/context.py`) rather than indexed into `rag_chunks`.
+- **No Automatic Deletion of Stale Chunks**: Ingestion (`upsert_rag_chunks`) is additive/updatable and preserves existing `rag_chunks` rows. If source rows are removed from SQLite later, their old chunks remain in `rag_chunks` (reported under `remove` in `--dry-run`) until manually cleaned up.

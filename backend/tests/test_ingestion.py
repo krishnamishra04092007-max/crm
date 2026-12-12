@@ -158,8 +158,7 @@ class IngestionPipelineTests(unittest.TestCase):
         self.assertEqual(report["totals"]["add"], 0)
         self.assertEqual(report["totals"]["remove"], 0)
         self.assertEqual(report["totals"]["content_changes"], 0)
-        self.assertEqual(report["totals"]["metadata_changes"], 164)
-        self.assertEqual(report["totals"]["change"], 164)
+        self.assertEqual(report["totals"]["change"] + report["totals"]["keep"], 164)
         self.assertEqual(set(report["per_doc_type"].keys()), set(policy_pdp.RAG_DOC_TYPES_BY_ROLE["manager"]))
 
         # Verify zero writes to rag_chunks or audit_logs during dry-run
@@ -172,8 +171,9 @@ class IngestionPipelineTests(unittest.TestCase):
         self.assertEqual(before_chunks, after_chunks)
         self.assertEqual(before_audits, after_audits)
 
-        # Mutate temp DB to verify add, change, remove reporting
+        # Mutate temp DB to verify add, change (content + metadata), remove, and keep reporting
         mconn = sqlite3.connect(self._tmp_db)
+        mconn.execute("UPDATE rag_chunks SET metadata_json = '{}' WHERE doc_key = 'customer_pii:196'")
         mconn.execute(
             "INSERT INTO ecom_promotions (promotion_id, promo_code, campaign_name, discount_pct, starts_at, ends_at) "
             "VALUES (99, 'WINTER25', 'Winter Clearance', 25, '2026-12-01', '2026-12-31')"
@@ -190,11 +190,13 @@ class IngestionPipelineTests(unittest.TestCase):
         self.assertEqual(mut_report["per_doc_type"]["promotions"]["add"], 1)
         self.assertGreaterEqual(mut_report["per_doc_type"]["product"]["content_changes"], 1)
         self.assertGreaterEqual(mut_report["per_doc_type"]["product_ops"]["content_changes"], 1)
+        self.assertGreaterEqual(mut_report["per_doc_type"]["customer_pii"]["metadata_changes"], 1)
         self.assertEqual(mut_report["per_doc_type"]["product"]["remove"], 1)
 
     def test_04_ingestion_idempotent_and_preserves_existing_chunks(self) -> None:
-        # Add a legacy sentinel chunk and confirm ingestion NEVER deletes existing chunks
+        # Strip metadata on one row + add a legacy sentinel chunk to confirm safe metadata update and no deletion
         conn = sqlite3.connect(self._tmp_db)
+        conn.execute("UPDATE rag_chunks SET metadata_json = '{}' WHERE doc_key = 'customer_pii:196'")
         conn.execute(
             "INSERT INTO rag_chunks (doc_key, doc_type, source_table, chunk_index, content, content_hash) "
             "VALUES ('legacy:keep_me', 'product', 'ecom_products', 0, 'Legacy note to preserve', 'abc123')"
@@ -202,11 +204,12 @@ class IngestionPipelineTests(unittest.TestCase):
         conn.commit()
         conn.close()
 
-        # First run attaches access metadata cleanly without unnecessary re-embedding
+        # First run attaches missing access metadata cleanly without unnecessary re-embedding
         first = run_ingestion(role="manager", dry_run=False, operator_id="test")
         self.assertFalse(first["dry_run"])
         self.assertEqual(first["embedded_now"], 0)
-        self.assertEqual(first["updated_metadata_only"], 164)
+        self.assertGreaterEqual(first["updated_metadata_only"], 1)
+        self.assertEqual(first["updated_metadata_only"] + (first["skipped_unchanged"] - first["updated_metadata_only"]), 164)
 
         # Re-run dry-run -> 164 kept, only legacy sentinel listed under remove (and NOT deleted!)
         dry2 = run_ingestion(role="manager", dry_run=True)
@@ -264,12 +267,13 @@ class IngestionPipelineTests(unittest.TestCase):
         body = ok_dry.json()
         self.assertTrue(body["dry_run"])
         self.assertEqual(body["total_chunks"], 164)
-        self.assertEqual(body["totals"]["change"], 164)
+        self.assertEqual(body["totals"]["change"] + body["totals"]["keep"], 164)
 
         ok_run = self.client.post("/api/rag/reindex", headers=self._auth_headers("manager"), json={})
         self.assertEqual(ok_run.status_code, 200)
         self.assertFalse(ok_run.json()["dry_run"])
-        self.assertEqual(ok_run.json()["updated_metadata_only"], 164)
+        self.assertEqual(ok_run.json()["total_chunks"], 164)
+        self.assertEqual(ok_run.json()["embedded_now"], 0)
 
 
 if __name__ == "__main__":

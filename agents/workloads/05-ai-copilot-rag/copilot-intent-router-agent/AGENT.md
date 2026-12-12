@@ -1,18 +1,17 @@
 # Agent: `copilot-intent-router-agent`
 
 - **Workload Class**: `05-ai-copilot-rag` (Hybrid Semantic Vector Retrieval + Selective SQL/CRM Dispatcher)
-- **Modular Environment Target**: `modules/ai-copilot/router/`
-- **Owned Files**: [backend/rag/vector_store.py](../../../../backend/rag/vector_store.py), [backend/rag/engine.py](../../../../backend/rag/engine.py), [backend/main.py](../../../../backend/main.py) (`/api/copilot/ask`, `/api/rag/search`, `/api/rag/reindex`), [src/frontend/components/copilot/CopilotPanel.tsx](../../../../src/frontend/components/copilot/CopilotPanel.tsx)
+- **Owned Files**: [backend/vectorstore/sqlite_store.py](../../../../backend/vectorstore/sqlite_store.py), [backend/query/pipeline.py](../../../../backend/query/pipeline.py), [backend/query/intent.py](../../../../backend/query/intent.py), [backend/query/context.py](../../../../backend/query/context.py), [backend/policy/pep/input.py](../../../../backend/policy/pep/input.py), [backend/policy/pep/output.py](../../../../backend/policy/pep/output.py), [backend/api/copilot.py](../../../../backend/api/copilot.py), [src/frontend/components/copilot/CopilotPanel.tsx](../../../../src/frontend/components/copilot/CopilotPanel.tsx)
 
 ## Dedicated Taskworks
-1. **Conversational Short-Circuiting**: Detect `greeting`, `thanks`, `farewell`, `ack`, and `help` intents cleanly so casual chat (`"hi"`, `"how are you?"`) passes to `gemma4:12b` in conversational mode (`steps=[]`, `table=null`, `hits=[]`) without forcing SQL tables or random chunks.
-2. **RBAC-Scoped Semantic Vector Search (`nomic-embed-text:latest`)**: Compute 768-dim query embeddings via local Ollama (`nomic-embed-text:latest`) and rank RBAC-permitted `rag_chunks` by cosine similarity (+ `0.08` max lexical SKU tie-break), falling back to lexical word-boundary scoring only if Ollama is offline.
-3. **Selective Table & CRM Binding**: Attach `SQL_TEMPLATES` tables or live CRM tables (`crm_deals`, `crm_leads`) strictly when entity/metric keywords match.
+1. **Conversational Short-Circuiting**: Detect `greeting`, `thanks`, `farewell`, `ack`, and `help` intents cleanly (`backend/query/intent.py`) so casual chat routes through conversational synthesis (`steps=[]`, `table=null`, `hits=[]`), still gated by Output PEP.
+2. **RBAC-Scoped Semantic Vector Search (`nomic-embed-text:latest`)**: Compute 768-dim query embeddings (`backend/llm/embedder.py`) and rank role-pre-filtered `rag_chunks` by cosine similarity (+ `0.08` max lexical tie-break), falling back to lexical word-boundary scoring if Ollama is offline.
+3. **Authorized & Masked SQL/CRM Context Binding**: Build `SQL_TEMPLATES` strictly from PDP `sql_rules.py` columns and authorize/mask live CRM `leads`/`deals` context (`backend/query/context.py`) via `mask_email` and `mask_text_pii` before passing context to the LLM.
 
 ## Documented Project Flaws & Guardrails ("By-Flaws")
-- **Flaw 1 — `"hi"` Forced `monthly_revenue_trend` + Random Product Dump**: Root cause was `autoQueryId = "monthly_revenue_trend"` default and `text.includes("hi")` matching `"machine"`. *Guardrail*: `detectChatIntent` runs first (after RBAC PDP check), `autoQueryId` defaults to `null`, and `scoreRagChunk` enforces word boundaries.
-- **Flaw 2 — Literal Markdown Asterisks in UI**: `CopilotPanel.tsx` rendered raw `**intern**` and `` `query_id` `` strings. *Guardrail*: Use `renderFormattedText` inline parser for bold and code spans.
-- **Flaw 3 — Missing CRM Pipeline Visibility in Copilot**: Copilot previously ignored open/rotting deals and leads when queried directly. *Guardrail*: `queryCrmContextForQuestion` queries live `deals`/`leads` with role-aware email masking.
+- **Flaw 1 — `"hi"` Forced `monthly_revenue_trend`**: `detect_chat_intent` runs after PDP topic check; `match_sql_template_for_question` defaults to `None`.
+- **Flaw 2 — CRM Tables Not Ingested & Stale Chunks**: CRM tables are queried live (not ingested into `rag_chunks`), and ingestion preserves existing chunks rather than deleting removed records.
+- **Flaw 3 — Pattern-Based Output PEP**: `enforce_output_policy` blocks responses violating PDP columns, hits, PII regexes, or `OUTPUT_RESTRICTED_PATTERNS` and fails closed on check exceptions, though prose paraphrasing outside patterns is not semantically classified.
 
 ## Base-1 Security Controls Enforced
-- `B1-RBAC` (PDP evaluated before intent routing so `"hi, show customer emails"` still triggers `DENY`), `B1-PII`, `B1-AUDIT`
+- `B1-RBAC`, `B1-PII`, `B1-AUDIT`
