@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .roles import PolicyDecision, validate_role
+from .roles import ROLES, PolicyDecision, validate_role
 
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _MASKED_DOMAIN_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]*\*+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
@@ -341,5 +341,93 @@ def evaluate_rag_output(
         reason=f"Output validated against PDP rules for role '{role}'.",
         allowed_doc_types=allowed_docs,
         allowed_schema_relations=allowed_relations,
+        projected_columns=[],
+    )
+
+
+CUSTOMER_PAYMENT_SOURCE_TABLES: frozenset[str] = frozenset(
+    {
+        "ecom_customers",
+        "ecom_customers+ecom_orders",
+        "ecom_payments",
+        "customers",
+        "payments",
+        "contacts",
+        "leads",
+        "accounts",
+        "quotes",
+    }
+)
+
+DOC_TYPE_SENSITIVITY: dict[str, str] = {
+    "product": "public",
+    "promotions": "public",
+    "monthly_sales": "public",
+    "schema": "role_filtered",
+    "product_ops": "internal_ops",
+    "customer_segments": "restricted_analytics",
+    "customer_pii": "restricted_pii",
+    "payments": "restricted_financial",
+}
+
+
+def evaluate_ingestion_document(role_input: str, doc_type: str, source_table: str) -> PolicyDecision:
+    """PDP decision for ingesting a document: denies non-manager roles and ensures customer/payment data never enters intern doc_types."""
+    role = validate_role(role_input)
+    from .crm_rules import evaluate_crm_access
+
+    exec_decision = evaluate_crm_access(role, "rag_reindex", "execute")
+    if not exec_decision.allowed:
+        return PolicyDecision(
+            allowed=False,
+            role=role,
+            action="rag_ingest_doc",
+            resource=f"rag_chunks:{doc_type}:{source_table}",
+            reason=exec_decision.reason,
+            allowed_doc_types=[],
+            allowed_schema_relations=[],
+            projected_columns=[],
+        )
+
+    if doc_type not in DOC_TYPE_SENSITIVITY or doc_type not in RAG_DOC_TYPES_BY_ROLE["manager"]:
+        return PolicyDecision(
+            allowed=False,
+            role=role,
+            action="rag_ingest_doc",
+            resource=f"rag_chunks:{doc_type}:{source_table}",
+            reason=f"Unknown or unpermitted ingestion doc_type '{doc_type}'.",
+            allowed_doc_types=[],
+            allowed_schema_relations=[],
+            projected_columns=[],
+        )
+
+    allowed_roles = [r for r in ROLES if doc_type in RAG_DOC_TYPES_BY_ROLE[r]]
+    src_norm = (source_table or "").strip().lower()
+    is_customer_or_payment_source = src_norm in CUSTOMER_PAYMENT_SOURCE_TABLES or any(
+        tok in src_norm for tok in ("customer", "payment", "contact", "lead", "account", "quote")
+    )
+    if is_customer_or_payment_source and "intern" in allowed_roles:
+        return PolicyDecision(
+            allowed=False,
+            role=role,
+            action="rag_ingest_doc",
+            resource=f"rag_chunks:{doc_type}:{source_table}",
+            reason=(
+                f"PDP blocked ingestion: customer/payment source '{source_table}' "
+                f"cannot use intern-accessible doc_type '{doc_type}'."
+            ),
+            allowed_doc_types=[],
+            allowed_schema_relations=[],
+            projected_columns=[],
+        )
+
+    return PolicyDecision(
+        allowed=True,
+        role=role,
+        action="rag_ingest_doc",
+        resource=f"rag_chunks:{doc_type}:{source_table}",
+        reason=f"Authorized ingestion for doc_type='{doc_type}' (allowed_roles={','.join(allowed_roles)}).",
+        allowed_doc_types=[doc_type],
+        allowed_schema_relations=list(SCHEMA_RELATIONS_BY_ROLE[role]),
         projected_columns=[],
     )

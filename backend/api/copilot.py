@@ -65,13 +65,18 @@ async def rag_search(request: Request, authorization: str | None = Header(defaul
 
 @router.post("/api/rag/reindex")
 async def rag_reindex(request: Request, authorization: str | None = Header(default=None)):
-    _, err = authorize_request(request, authorization, "rag_reindex", "execute")
-    if err:
+    session, err = authorize_request(request, authorization, "rag_reindex", "execute")
+    if err or not session:
         return err
-    from ..vectorstore.sqlite_store import index_rag_chunks
+    from ..ingestion.pipeline import run_ingestion
 
     body = await request.json() if request.headers.get("content-length") else {}
-    return index_rag_chunks(force=bool(body.get("force", False)))
+    return run_ingestion(
+        role=session["role"],
+        dry_run=bool(body.get("dry_run", False)),
+        force_embed=bool(body.get("force", False)),
+        operator_id=session.get("operator_id"),
+    )
 
 
 @router.post("/api/copilot/sql")
