@@ -10,6 +10,15 @@ import numpy as np
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 EMBED_MODEL = os.getenv("EMBED_MODEL", "nomic-embed-text:latest")
 EMBED_DIM = 768
+EMBED_USE_PREFIXES = os.getenv("EMBED_USE_PREFIXES", "true").strip().lower() not in {"0", "false", "no", "off"}
+
+
+def format_embed_document(text: str) -> str:
+    return f"search_document: {text}" if EMBED_USE_PREFIXES else text
+
+
+def format_embed_query(text: str) -> str:
+    return f"search_query: {text}" if EMBED_USE_PREFIXES else text
 
 
 def is_local_ollama_url(url: str = OLLAMA_URL) -> bool:

@@ -37,6 +37,7 @@ Required and optional variables loaded by `python-dotenv`:
 | `FRONTEND_ORIGIN` | Allowed FastAPI CORS origin(s) | Comma-separated, defaults to `http://localhost:3000`. |
 | `OLLAMA_URL` | Local Ollama base URL | Defaults to `http://127.0.0.1:11434`. |
 | `EMBED_MODEL` | Embedding model name | Defaults to `nomic-embed-text:latest` (768-dim). |
+| `EMBED_USE_PREFIXES` | Add `search_document:` / `search_query:` prefixes | Defaults to `true` (recommended for `nomic-embed-text`). |
 | `CHAT_MODEL` | Chat synthesis model name | Defaults to `gemma4:e4b`. |
 | `CHAT_TIMEOUT_SECONDS` | Ollama `/api/chat` request timeout (seconds) | Defaults to `90`. |
 | `CHAT_MAX_TOKENS` | Max generated tokens (`num_predict`) per reply | Defaults to `150`. |
@@ -90,7 +91,7 @@ Run idempotent ingestion (only embeds new or content-changed chunks, or updates 
 python -m backend.ingestion.pipeline --run
 ```
 
-Re-embed all candidate chunks explicitly:
+Re-embed all candidate chunks explicitly (required after merging the RAG indexing/prefix update so stored vectors include `search_document:` prefixes):
 
 ```powershell
 python -m backend.ingestion.pipeline --run --force

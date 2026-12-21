@@ -155,6 +155,15 @@ CREATE TABLE IF NOT EXISTS rag_chunks (
   metadata_json TEXT NOT NULL DEFAULT '{}'
 );
 
+CREATE INDEX IF NOT EXISTS idx_rag_chunks_doc_type ON rag_chunks(doc_type);
+CREATE INDEX IF NOT EXISTS idx_rag_chunks_doc_type_source ON rag_chunks(doc_type, source_table);
+CREATE INDEX IF NOT EXISTS idx_rag_chunks_doc_key_chunk_index ON rag_chunks(doc_key, chunk_index);
+
+CREATE TABLE IF NOT EXISTS rag_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL DEFAULT ''
+);
+
 -- -----------------------------------------------------------------------------
 -- 3. Analytical SQL Views (RBAC Projected)
 -- -----------------------------------------------------------------------------

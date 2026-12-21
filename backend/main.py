@@ -19,6 +19,7 @@ from .llm import (
     trust_env_for_ollama,
 )
 from .policy.pdp import get_session_secret
+from .vectorstore import ensure_rag_indexes
 
 logger = logging.getLogger(__name__)
 _BACKGROUND_TASKS: set[asyncio.Task[None]] = set()
@@ -48,6 +49,7 @@ app.add_middleware(
 def _validate_startup_config() -> None:
     get_session_secret()
     get_domain_config(reload=True)
+    ensure_rag_indexes()
 
 
 async def _warmup_ollama_models() -> None:
