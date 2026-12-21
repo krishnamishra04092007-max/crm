@@ -21,6 +21,7 @@ from .context import (
     match_sql_template_for_question,
     parse_month_window,
     query_crm_context_for_question,
+    suggest_closest_categories,
     synthesize_natural_answer,
 )
 from .intent import build_conversational_reply, detect_chat_intent
@@ -139,9 +140,15 @@ async def enforce_rag_ask(
             )
             clarify_reason = f"Ambiguous category clarification under role '{decision.role}'."
         else:
+            suggestions = suggest_closest_categories(cat_value or "", available_categories, max_suggestions=2)
+            suggestion_note = (
+                f" Closest match{'es' if len(suggestions) > 1 else ''}: {', '.join(suggestions)}."
+                if suggestions
+                else ""
+            )
             clarification = (
-                f'"{cat_value}" is not a category in our catalog. '
-                f"Available categories are: {', '.join(available_categories)}. "
+                f'I don\'t have a category called "{cat_value}". '
+                f"Available categories are: {', '.join(available_categories)}.{suggestion_note} "
                 "Which category would you like to see?"
             )
             clarify_reason = f"Unknown category clarification under role '{decision.role}'."

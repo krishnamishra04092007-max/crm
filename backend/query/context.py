@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 from datetime import date
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
@@ -184,6 +185,8 @@ _NON_CATEGORY_NOUNS: frozenset[str] = frozenset(
         "could", "should", "get", "see", "about", "with", "from", "into", "more", "less",
         "high", "low", "new", "old", "some", "any", "that", "these", "those", "their", "your",
         "and", "for", "not", "but", "much", "many",
+        "different", "various", "several", "other", "others", "kinds", "kind", "sorts", "sort",
+        "of", "in", "on", "at", "to", "a", "an", "or",
     }
 )
 
@@ -247,10 +250,9 @@ def detect_category_intent(
             return "ambiguous", None, top_cats
         return "match", top_cats[0], categories
 
-    # If the question matches another explicit SQL template (excluding generic sales/catalog) or CRM, do not treat as unknown category
+    # If the question matches another explicit SQL template (excluding generic sales/catalog/category_sales_summary) or CRM, do not treat as unknown category
     explicit_qid = match_sql_template_for_question(q_lower)
     if explicit_qid in {
-        "category_sales_summary",
         "promotions_overview",
         "inventory_levels",
         "price_history",
@@ -263,17 +265,45 @@ def detect_category_intent(
         return "none", None, categories
 
     for pat in (
-        r"\b([a-z][a-z0-9-]{2,})\s+(?:sales|revenue|category)\b",
-        r"\b(?:sales|revenue)\s+(?:in|for|of|by)\s+(?:the\s+)?([a-z][a-z0-9-]{2,})\b",
-        r"\bcategory\s+([a-z][a-z0-9-]{2,})\b",
+        r"\b(?:sales|revenue)\s+(?:in|for|of|by)\s+([a-z0-9\s-]+)",
+        r"\bcategory\s+(?:called\s+|named\s+)?([a-z0-9\s-]+)",
+        r"([a-z0-9\s-]+?)\s+(?:sales|revenue|category)\b",
     ):
         m = re.search(pat, q_lower)
         if m:
-            candidate = m.group(1)
-            if candidate not in _NON_CATEGORY_NOUNS and not candidate.isdigit():
-                return "unknown", candidate, categories
+            words = re.findall(r"[a-z][a-z0-9-]{2,}", m.group(1))
+            for candidate in words:
+                if candidate not in _NON_CATEGORY_NOUNS and not candidate.isdigit():
+                    return "unknown", candidate, categories
 
     return "none", None, categories
+
+
+def suggest_closest_categories(candidate: str, categories: list[str], *, max_suggestions: int = 2) -> list[str]:
+    """Compute up to `max_suggestions` closest category names using shared substrings and sequence similarity."""
+    cand = (candidate or "").strip().lower()
+    if not cand or not categories:
+        return []
+
+    scored: list[tuple[float, str]] = []
+    for cat in categories:
+        cat_norm = cat.lower()
+        tokens = [t for t in re.split(r"[^a-z0-9]+", cat_norm) if len(t) >= 2 and t not in _CATEGORY_FILLER_WORDS]
+        best_ratio = 0.0
+        best_lcs = 0
+        for target in [cat_norm, *tokens]:
+            sm = SequenceMatcher(None, cand, target)
+            ratio = sm.ratio()
+            lcs = sm.find_longest_match(0, len(cand), 0, len(target)).size
+            if ratio > best_ratio:
+                best_ratio = ratio
+            if lcs > best_lcs:
+                best_lcs = lcs
+        if best_lcs >= 3 or best_ratio >= 0.5:
+            scored.append((best_ratio + 0.1 * best_lcs, cat))
+
+    scored.sort(key=lambda item: item[0], reverse=True)
+    return [cat for _, cat in scored[:max_suggestions]]
 
 
 def _format_fact_val(col: str, val: float) -> str:

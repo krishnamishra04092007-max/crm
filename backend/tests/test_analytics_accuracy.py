@@ -236,7 +236,20 @@ class AnalyticsAccuracyTests(unittest.TestCase):
         self.assertIn("?", sql)
         self.assertEqual(params, [malicious_cat, 3])
 
-        # 4. Unknown category ("appliances") lists real categories and asks which one
+        # 4. Filler-skipping candidate extraction & filler-only fallback to "none"
+        st_app, val_app, _ = detect_category_intent("last months sales in different appliances")
+        self.assertEqual(st_app, "unknown")
+        self.assertEqual(val_app, "appliances")
+
+        st_gad, val_gad, _ = detect_category_intent("sales for every type of gadgets")
+        self.assertEqual(st_gad, "unknown")
+        self.assertEqual(val_gad, "gadgets")
+
+        st_filler, val_filler, _ = detect_category_intent("sales for every type of products")
+        self.assertEqual(st_filler, "none")
+        self.assertIsNone(val_filler)
+
+        # Unknown category ("appliances") uses natural clarification + computed suggestions
         async def fake_llm(**kwargs):
             return "Should not be called for unknown category.", "mocked-llm"
 
@@ -244,12 +257,13 @@ class AnalyticsAccuracyTests(unittest.TestCase):
             unk_res = self.client.post(
                 "/api/copilot/ask",
                 headers=self._auth_headers("intern"),
-                json={"question": "Show appliances sales"},
+                json={"question": "Show last months sales in different appliances"},
             )
         self.assertEqual(unk_res.status_code, 200)
         unk_body = unk_res.json()
         self.assertTrue(unk_body["allowed"])
         self.assertIsNone(unk_body["table"])
+        self.assertIn('I don\'t have a category called "appliances".', unk_body["answer"])
         self.assertIn("Electronics", unk_body["answer"])
         self.assertIn("Home & Kitchen", unk_body["answer"])
         self.assertIn("Which category", unk_body["answer"])
