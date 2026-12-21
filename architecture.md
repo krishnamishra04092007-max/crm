@@ -1,7 +1,7 @@
 # CommerceCRM × Copilot-RAG — Implemented Architecture
 
 > **Document Status**: Implemented Architecture (Phases 2–4 Complete)
-> **Primary Runtime**: Next.js 16.5.1 frontend (`src/`) + Python FastAPI backend (`backend/`) + SQLite WAL store (`database/ecommerce_crm.sqlite`) + local Ollama (`nomic-embed-text:latest`, `gemma4:12b`).
+> **Primary Runtime**: Next.js 16.5.1 frontend (`src/`) + Python FastAPI backend (`backend/`) + SQLite WAL store (`database/ecommerce_crm.sqlite`) + local Ollama (`nomic-embed-text:latest`, configurable via `CHAT_MODEL`, default `gemma4:e4b`).
 > **Core Invariants**:
 > - **PEPs only enforce; all authorization decisions live in the PDP (deny by default).**
 > - **Sole vector & relational store**: `rag_chunks` and transactional/ERP tables inside `database/ecommerce_crm.sqlite` (with `CRM_DB_PATH` override for temporary DB tests).
@@ -44,7 +44,7 @@ flowchart LR
     PEP_Ret --> VStore[vectorstore/sqlite_store.py<br/>Cosine ranking + lexical fallback]
     QPipe --> Ctx[query/context.py<br/>PDP-projected SQL + masked CRM]
     Ctx <--> PEP_Ret
-    VStore --> LLM[llm/chat_client.py<br/>Ollama gemma4:12b / fallback]
+    VStore --> LLM[llm/chat_client.py<br/>Ollama CHAT_MODEL / fallback]
     Ctx --> LLM
     Intent -->|conversational| LLM
     LLM --> PEP_Out[policy/pep/output.py<br/>Output PEP: fail-closed check<br/>answer, table, hits vs PDP]
@@ -79,7 +79,7 @@ flowchart LR
 | **Query** | `context.py` | `SQL_TEMPLATES` FROM/WHERE/column-expression map, `build_projected_sql` (including `analyst` `order_date` override), PDP-checked & PII-masked `query_crm_context_for_question`, and `synthesize_natural_answer`. | `role`, `question`, projected columns | `table_data`, masked `crm_summary`, fallback answer |
 | **Query** | `pipeline.py` | Orchestrates `/api/copilot/ask`: Input PEP -> intent -> (Vector Search + SQL/CRM Context) -> `ask_gemma_llm`/fallback -> Output PEP (`enforce_output_policy`). | `role`, `question`, `doc_type`, `top_k`, `history` | Output-PEP-verified `/api/copilot/ask` response |
 | **LLM** (`backend/llm/`) | `embedder.py` | Shared Ollama `/api/embed` client (`nomic-embed-text:latest`, 768-dim L2-normalized) with `trust_env=False` for loopback URLs. | `texts` (sync or async) | Normalized `np.ndarray` `(N, 768)` |
-| **LLM** | `chat_client.py` | Shared Ollama `/api/chat` client (`gemma4:12b`, `think=False`, `keep_alive="15m"`, `timeout=90s`) with loopback proxy bypass. | `role`, `question`, `history`, `context_summary` | `(answer_text, model_used)` |
+| **LLM** | `chat_client.py` | Shared Ollama `/api/chat` client (configurable via `CHAT_MODEL`, default `gemma4:e4b`, `think=False`, `keep_alive="15m"`, `CHAT_TIMEOUT_SECONDS=90`, `CHAT_MAX_TOKENS=150`) with loopback proxy bypass. | `role`, `question`, `history`, `context_summary` | `(answer_text, model_used)` |
 | **Vector Store** (`backend/vectorstore/`) | `sqlite_store.py` | `diff_rag_chunks`, non-deleting `upsert_rag_chunks`, `index_rag_chunks`, role-filtered `vector_search` (cosine + lexical tie-break + offline lexical fallback). | Query text / candidate chunks | Diff report, upsert counts, ranked `hits` |
 | **Audit** (`backend/audit/`) | `logger.py` | Append-only `log_audit_event` (truncating `request_detail` to 1,000 chars) and manager-only `list_recent_audit_logs`. | Event metadata | Inserted `audit_id` / audit rows |
 | **CRM & DB** (`backend/crm/`, `backend/db/`) | `crm/repositories.py`, `db/client.py`, `db/seed.py` | Sole WAL SQLite factory (`CRM_DB_PATH`-aware), CRM CRUD/dashboard queries, and role-based PII masking (`mask_email`, `mask_phone`, `mask_text_pii`, `mask_activity`, etc.). | SQLite queries, caller `role` | Role-masked CRM records and dashboard KPIs |

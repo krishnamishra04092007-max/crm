@@ -567,7 +567,7 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
         </div>
 
         {/* Right Docked AI Copilot Drawer */}
-        {copilotOpen && <CopilotPanel onClose={() => setCopilotOpen(false)} />}
+        {copilotOpen && <CopilotPanel key={session?.role ?? "guest"} onClose={() => setCopilotOpen(false)} />}
       </div>
     </div>
   );

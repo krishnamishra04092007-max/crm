@@ -1,13 +1,26 @@
-"""FastAPI application bootstrap, CORS configuration, and router registration."""
+"""FastAPI application bootstrap, CORS configuration, warm-up, and router registration."""
 from __future__ import annotations
 
+import asyncio
+import logging
 import os
 
+import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .api import ALL_ROUTERS
+from .llm import (
+    CHAT_MODEL,
+    CHAT_TIMEOUT_SECONDS,
+    OLLAMA_URL,
+    embed_texts_async,
+    trust_env_for_ollama,
+)
 from .policy.pdp import get_session_secret
+
+logger = logging.getLogger(__name__)
+_BACKGROUND_TASKS: set[asyncio.Task[None]] = set()
 
 
 def _get_allowed_origins() -> list[str]:
@@ -33,6 +46,41 @@ app.add_middleware(
 @app.on_event("startup")
 def _validate_startup_config() -> None:
     get_session_secret()
+
+
+async def _warmup_ollama_models() -> None:
+    try:
+        await embed_texts_async(["warmup"])
+    except Exception as exc:
+        logger.warning("Ollama embed warmup skipped: %r", exc)
+
+    try:
+        async with httpx.AsyncClient(
+            trust_env=trust_env_for_ollama(OLLAMA_URL),
+            timeout=CHAT_TIMEOUT_SECONDS,
+        ) as client:
+            res = await client.post(
+                f"{OLLAMA_URL}/api/chat",
+                json={
+                    "model": CHAT_MODEL,
+                    "stream": False,
+                    "think": False,
+                    "keep_alive": "15m",
+                    "options": {"num_predict": 1},
+                    "messages": [{"role": "user", "content": "hi"}],
+                },
+            )
+            if res.status_code != 200:
+                logger.warning("Ollama chat warmup returned HTTP %s: %s", res.status_code, res.text[:200])
+    except Exception as exc:
+        logger.warning("Ollama chat warmup skipped: %r", exc)
+
+
+@app.on_event("startup")
+async def _schedule_ollama_warmup() -> None:
+    task = asyncio.create_task(_warmup_ollama_models())
+    _BACKGROUND_TASKS.add(task)
+    task.add_done_callback(_BACKGROUND_TASKS.discard)
 
 
 for _router in ALL_ROUTERS:

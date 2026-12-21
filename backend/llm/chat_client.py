@@ -1,13 +1,18 @@
-"""Shared Ollama chat completion client (`gemma4:12b`)."""
+"""Shared Ollama chat completion client."""
 from __future__ import annotations
 
+import logging
 import os
 
 import httpx
 
 from .embedder import OLLAMA_URL, trust_env_for_ollama
 
-CHAT_MODEL = os.getenv("CHAT_MODEL", "gemma4:12b")
+logger = logging.getLogger(__name__)
+
+CHAT_MODEL = os.getenv("CHAT_MODEL", "gemma4:e4b")
+CHAT_TIMEOUT_SECONDS = float(os.getenv("CHAT_TIMEOUT_SECONDS", "90"))
+CHAT_MAX_TOKENS = int(os.getenv("CHAT_MAX_TOKENS", "150"))
 
 
 async def ask_gemma_llm(
@@ -18,12 +23,12 @@ async def ask_gemma_llm(
     context_summary: str | None = None,
     conversational_only: bool = False,
 ) -> tuple[str | None, str]:
-    """Query Ollama `gemma4:12b` cleanly bypassing localhost proxies."""
+    """Query Ollama chat completion API cleanly bypassing localhost proxies."""
     trust_env = trust_env_for_ollama(OLLAMA_URL)
 
     if conversational_only:
         system_content = (
-            f'You are Commerce & CRM AI powered by gemma4:12b inside a company CRM + E-Commerce workspace. '
+            f'You are Commerce & CRM AI powered by {CHAT_MODEL} inside a company CRM + E-Commerce workspace. '
             f'The user has active RBAC role "{role}". Reply naturally, warmly, and concisely in 1-3 short sentences '
             "like a helpful teammate. Do NOT dump tables, SKUs, or statistics unless the user asks for them."
         )
@@ -43,7 +48,7 @@ async def ask_gemma_llm(
     ]
 
     try:
-        async with httpx.AsyncClient(trust_env=trust_env, timeout=90.0) as client:
+        async with httpx.AsyncClient(trust_env=trust_env, timeout=CHAT_TIMEOUT_SECONDS) as client:
             res = await client.post(
                 f"{OLLAMA_URL}/api/chat",
                 json={
@@ -51,15 +56,18 @@ async def ask_gemma_llm(
                     "stream": False,
                     "think": False,
                     "keep_alive": "15m",
-                    "options": {"num_predict": 320, "temperature": 0.25},
+                    "options": {"num_predict": CHAT_MAX_TOKENS, "temperature": 0.25},
                     "messages": messages,
                 },
             )
             if res.status_code != 200:
+                logger.warning("Ollama /api/chat returned HTTP %s: %s", res.status_code, res.text[:300])
                 return None, "fallback"
             content = (res.json().get("message") or {}).get("content", "").strip()
             if content:
                 return content, CHAT_MODEL
+            logger.warning("Ollama /api/chat returned empty content for model %s", CHAT_MODEL)
             return None, "fallback"
-    except Exception:
+    except Exception as exc:
+        logger.warning("Ollama /api/chat request failed: %s", repr(exc))
         return None, "fallback"

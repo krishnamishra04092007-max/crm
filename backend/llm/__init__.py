@@ -1,5 +1,5 @@
 """Shared Ollama embedding and chat clients for ingestion and query."""
-from .chat_client import CHAT_MODEL, ask_gemma_llm
+from .chat_client import CHAT_MAX_TOKENS, CHAT_MODEL, CHAT_TIMEOUT_SECONDS, ask_gemma_llm
 from .embedder import (
     EMBED_DIM,
     EMBED_MODEL,
@@ -7,10 +7,13 @@ from .embedder import (
     embed_texts_async,
     embed_texts_sync,
     is_local_ollama_url,
+    trust_env_for_ollama,
 )
 
 __all__ = [
+    "CHAT_MAX_TOKENS",
     "CHAT_MODEL",
+    "CHAT_TIMEOUT_SECONDS",
     "EMBED_DIM",
     "EMBED_MODEL",
     "OLLAMA_URL",
@@ -18,4 +21,5 @@ __all__ = [
     "embed_texts_async",
     "embed_texts_sync",
     "is_local_ollama_url",
+    "trust_env_for_ollama",
 ]

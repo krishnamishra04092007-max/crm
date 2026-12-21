@@ -284,6 +284,78 @@ class OutputPEPTests(unittest.TestCase):
         self.assertEqual(len(captured_no_deals), 1)
         self.assertNotIn("CRM Open Pipeline Summary", captured_no_deals[0])
 
+    def test_07_llm_chunk_content_truncated_but_output_pep_hits_untruncated(self) -> None:
+        tail_marker = "UNTRUNCATED_TAIL_MARKER_600"
+        long_clean_content = ("Public catalog product summary for AeroBuds. " * 11) + tail_marker
+        self.assertGreater(len(long_clean_content), 450)
+
+        long_hit = {
+            "chunk_id": 1001,
+            "doc_key": "product:ELC-EAR-001",
+            "doc_type": "product",
+            "source_table": "ecom_products",
+            "chunk_index": 0,
+            "content": long_clean_content,
+            "similarity": 0.91,
+            "score": 0.95,
+        }
+
+        async def fake_vector_search(*args, **kwargs):
+            return [dict(long_hit)], "mocked-embed"
+
+        captured_ctx: list[str] = []
+
+        async def capturing_llm(**kwargs):
+            captured_ctx.append(kwargs.get("context_summary", ""))
+            return "AeroBuds summary looks good.", "mocked-llm"
+
+        captured_pep_hits: list[list[dict]] = []
+        from backend.policy.pep.output import enforce_output_policy as real_output_pep
+
+        def spy_output_pep(role, payload, **kwargs):
+            captured_pep_hits.append(list(payload.get("hits") or []))
+            return real_output_pep(role, payload, **kwargs)
+
+        with patch("backend.query.pipeline.vector_search", side_effect=fake_vector_search), patch(
+            "backend.query.pipeline.ask_gemma_llm", side_effect=capturing_llm
+        ), patch("backend.query.pipeline.enforce_output_policy", side_effect=spy_output_pep):
+            res = self.client.post(
+                "/api/copilot/ask",
+                headers=self._auth_headers("intern"),
+                json={"question": "Show our top products in catalog"},
+            )
+
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertTrue(body["allowed"])
+        self.assertEqual(len(captured_ctx), 1)
+        # LLM prompt context truncates chunk content to 400 chars (tail past 400 is omitted)
+        self.assertNotIn(tail_marker, captured_ctx[0])
+        # Hits passed to Output PEP and returned to caller stay completely untruncated
+        self.assertEqual(len(captured_pep_hits), 1)
+        self.assertEqual(captured_pep_hits[0][0]["content"], long_clean_content)
+        self.assertIn(tail_marker, body["hits"][0]["content"])
+
+        # Security check: restricted text appearing past char 400 in hits is still caught by Output PEP
+        leaky_long_hit = dict(long_hit)
+        leaky_long_hit["content"] = ("A" * 450) + " unit_cost=$42.00"
+
+        async def fake_leaky_search(*args, **kwargs):
+            return [dict(leaky_long_hit)], "mocked-embed"
+
+        with patch("backend.query.pipeline.vector_search", side_effect=fake_leaky_search), patch(
+            "backend.query.pipeline.ask_gemma_llm", side_effect=capturing_llm
+        ):
+            blocked = self.client.post(
+                "/api/copilot/ask",
+                headers=self._auth_headers("intern"),
+                json={"question": "Show our top products in catalog"},
+            )
+        self.assertEqual(blocked.status_code, 200)
+        self.assertFalse(blocked.json()["allowed"])
+        self.assertEqual(blocked.json()["decision"], "DENY")
+        self.assertEqual(blocked.json()["hits"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

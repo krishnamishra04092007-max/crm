@@ -82,43 +82,21 @@ function formatCellValue(col: string, val: unknown): string {
 
 export function CopilotPanel({ onClose }: { onClose?: () => void }) {
   const { session } = useRbac();
-  const [messages, setMessages] = useState<CopilotMessage[]>([]);
+  const [messages, setMessages] = useState<CopilotMessage[]>(() => {
+    if (!session) return [];
+    return [
+      {
+        id: "welcome-1",
+        sender: "assistant",
+        text: `Commerce & CRM AI is active under role **${session.role}**. Ask a question about our product catalog, revenue trends, or CRM pipeline.`,
+      },
+    ];
+  });
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
   const scrollRef = useRef<HTMLDivElement>(null);
   const msgSeqRef = useRef(0);
-
-  // Load an initial live summary card matching the screenshot on first mount / role switch
-  useEffect(() => {
-    if (!session) return;
-    let active = true;
-    fetch("/api/copilot/ask", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question: "Show monthly revenue trend and catalog overview" }),
-    })
-      .then((r) => r.json())
-      .then((data) => {
-        if (!active || !data.answer) return;
-        setMessages([
-          {
-            id: "welcome-1",
-            sender: "assistant",
-            text: `Commerce & CRM AI is active under role **${session.role}**. I enforce RBAC policies across SQL projections and RAG vector retrieval.`,
-            decision: data.decision,
-            auditId: data.audit_id,
-            steps: data.steps,
-            table: data.table,
-            allowedDocTypes: data.allowed_doc_types,
-          },
-        ]);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [session?.role]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -385,7 +363,7 @@ export function CopilotPanel({ onClose }: { onClose?: () => void }) {
           </button>
         </form>
         <div className="text-[10px] text-center text-slate-400">
-          RBAC RAG (nomic-embed-text × gemma4:12b) · Role: {session?.role ?? "guest"}
+          RBAC RAG · local models via Ollama · Role: {session?.role ?? "guest"}
         </div>
       </div>
     </aside>

@@ -25,7 +25,7 @@ async def enforce_rag_ask(
     role: str,
     question: str,
     doc_type: str | None = None,
-    top_k: int = 5,
+    top_k: int = 3,
     operator_id: str | None = None,
     history: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
@@ -65,7 +65,7 @@ async def enforce_rag_ask(
     allowed_docs = list(decision.allowed_doc_types)
     intent = detect_chat_intent(question)
 
-    # Conversational chat: call gemma4:12b in conversational mode (no forced SQL/RAG dumps!)
+    # Conversational chat: call configured Ollama chat model in conversational mode (no forced SQL/RAG dumps!)
     if intent != "domain":
         if intent == "help":
             reply = build_conversational_reply(intent, decision.role, question)
@@ -111,7 +111,7 @@ async def enforce_rag_ask(
     # 1. Semantic Vector Retrieval using `nomic-embed-text:latest` scoped strictly to RBAC doc_types
     hits, embed_backend = await vector_search(
         question,
-        top_k=max(1, min(int(top_k or 5), 8)),
+        top_k=max(1, min(int(top_k or 3), 5)),
         doc_type=doc_type,
         allowed_doc_types=allowed_docs,
         allowed_schema_relations=list(decision.allowed_schema_relations),
@@ -151,17 +151,17 @@ async def enforce_rag_ask(
     finally:
         conn.close()
 
-    # 3. Grounded Context Synthesis via `gemma4:12b`
+    # 3. Grounded Context Synthesis via configured Ollama chat model
     ctx_parts = []
     if crm_summary:
         ctx_parts.append(f"CRM Data: {crm_summary}")
     if table_data and table_data.get("rows"):
-        ctx_parts.append(f"SQL Table ({table_data['query_id']}): {json.dumps(table_data['rows'][:6])}")
+        ctx_parts.append(f"SQL Table ({table_data['query_id']}): {json.dumps(table_data['rows'][:5])}")
     if hits:
         ctx_parts.append(
             "Retrieved Vector Chunks (cosine similarity):\n"
             + "\n".join(
-                f"- [{h['doc_type']} | {h['doc_key']} | sim={h.get('similarity', h.get('score', 0))}] {h['content']}"
+                f"- [{h['doc_type']} | {h['doc_key']} | sim={h.get('similarity', h.get('score', 0))}] {h['content'][:400]}"
                 for h in hits
             )
         )

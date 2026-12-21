@@ -1,6 +1,6 @@
 # CommerceCRM × Copilot-RAG
 
-Full-stack B2B CRM, e-commerce operations platform, and RBAC-governed local AI Copilot built with **Next.js 16.5.1** (`src/`), **Python FastAPI** (`backend/`), **SQLite WAL** (`database/ecommerce_crm.sqlite`), and local **Ollama** (`nomic-embed-text:latest`, `gemma4:12b`).
+Full-stack B2B CRM, e-commerce operations platform, and RBAC-governed local AI Copilot built with **Next.js 16.5.1** (`src/`), **Python FastAPI** (`backend/`), **SQLite WAL** (`database/ecommerce_crm.sqlite`), and local **Ollama** (`nomic-embed-text:latest`, `gemma4:e4b`).
 
 ## Architecture Overview
 
@@ -37,7 +37,9 @@ Required and optional variables loaded by `python-dotenv`:
 | `FRONTEND_ORIGIN` | Allowed FastAPI CORS origin(s) | Comma-separated, defaults to `http://localhost:3000`. |
 | `OLLAMA_URL` | Local Ollama base URL | Defaults to `http://127.0.0.1:11434`. |
 | `EMBED_MODEL` | Embedding model name | Defaults to `nomic-embed-text:latest` (768-dim). |
-| `CHAT_MODEL` | Chat synthesis model name | Defaults to `gemma4:12b`. |
+| `CHAT_MODEL` | Chat synthesis model name | Defaults to `gemma4:e4b`. |
+| `CHAT_TIMEOUT_SECONDS` | Ollama `/api/chat` request timeout (seconds) | Defaults to `90`. |
+| `CHAT_MAX_TOKENS` | Max generated tokens (`num_predict`) per reply | Defaults to `150`. |
 
 ### 2. Python Backend Virtual Environment
 
@@ -65,10 +67,10 @@ Install [Ollama](https://ollama.com/) and pull the two local models:
 
 ```powershell
 ollama pull nomic-embed-text:latest
-ollama pull gemma4:12b
+ollama pull gemma4:e4b
 ```
 
-Loopback hosts (`127.0.0.1`, `localhost`, `::1`) automatically bypass system `HTTP_PROXY`/`HTTPS_PROXY` settings in `backend/llm/`. If Ollama is stopped, vector search falls back to lexical scoring and Copilot falls back to deterministic grounded synthesis (`Output PEP` still checks every fallback reply).
+On CPU-only machines use `gemma4:e4b` or `gemma4:e2b`; the 12b model needs a GPU. Loopback hosts (`127.0.0.1`, `localhost`, `::1`) automatically bypass system `HTTP_PROXY`/`HTTPS_PROXY` settings in `backend/llm/`. If Ollama is stopped, vector search falls back to lexical scoring and Copilot falls back to deterministic grounded synthesis (`Output PEP` still checks every fallback reply).
 
 ---
 

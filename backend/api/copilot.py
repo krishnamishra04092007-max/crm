@@ -37,7 +37,7 @@ async def copilot_ask(request: Request, authorization: str | None = Header(defau
         role=session["role"],
         question=question,
         doc_type=str(body["doc_type"]) if body.get("doc_type") else None,
-        top_k=int(body.get("top_k") or 5),
+        top_k=int(body.get("top_k") or 3),
         operator_id=session["operator_id"],
         history=history,
     )
