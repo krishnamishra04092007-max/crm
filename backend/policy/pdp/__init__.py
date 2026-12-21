@@ -2,7 +2,6 @@
 from .crm_rules import CRM_PERMISSIONS, evaluate_crm_access, get_role_matrix
 from .rag_rules import (
     CRM_OUTPUT_TABLE_RULES,
-    CUSTOMER_PAYMENT_SOURCE_TABLES,
     DOC_TYPE_SENSITIVITY,
     OUTPUT_RESTRICTED_PATTERNS,
     RAG_DOC_TYPES_BY_ROLE,
@@ -28,7 +27,6 @@ from .sql_rules import SQL_ACCESS_RULES, evaluate_sql_access
 __all__ = [
     "CRM_OUTPUT_TABLE_RULES",
     "CRM_PERMISSIONS",
-    "CUSTOMER_PAYMENT_SOURCE_TABLES",
     "DEMO_CREDENTIALS",
     "DOC_TYPE_SENSITIVITY",
     "OUTPUT_RESTRICTED_PATTERNS",

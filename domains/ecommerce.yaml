@@ -1,0 +1,1029 @@
+name: ecommerce_crm
+description: CommerceCRM + Copilot-RAG domain configuration (intern < analyst < manager)
+
+roles:
+  - name: intern
+    title: Intern (Catalog & Public Trend Viewer)
+    short_badge: Public catalog, promos & non-sensitive trends
+    summary: >-
+      Public product catalog, promotions, product reviews (anonymized),
+      and non-sensitive revenue/product trends (no unit_cost, margin, inventory,
+      raw orders, or customer PII).
+    allowed_resources:
+      - categories
+      - products (public columns, no unit_cost)
+      - promotions
+      - product_reviews (no customer names)
+      - v_monthly_revenue_trend
+      - v_monthly_product_sales (no gross_profit)
+      - CRM Deals & Leads (PII masked)
+    denied_resources:
+      - customers (PII)
+      - payments
+      - product_price_history
+      - warehouses & inventory
+      - orders, order_items, v_sales_summary
+      - audit_logs
+    display_id: intern_01@company.local
+    avatar_initials: IN
+    operator_ids:
+      - intern_01@company.local
+      - intern_01
+      - intern
+    pin_env: DEMO_PIN_INTERN
+    allow_unmasked_pii: false
+    allow_domain_masked_email: false
+    allowed_doc_types:
+      - product
+      - promotions
+      - monthly_sales
+      - schema
+    allowed_schema_relations:
+      - categories
+      - products
+      - promotions
+      - product_reviews
+      - v_monthly_revenue_trend
+      - v_monthly_product_sales
+
+  - name: analyst
+    title: Analyst (Commercial & Operations Analyst)
+    short_badge: Sales analytics, price history & warehouse stock
+    summary: >-
+      Everything in Intern plus commercial analytics, unit costs, gross margins,
+      price history, warehouse inventory, order line-items, and aggregated customer segments
+      (no raw customer PII, payments, or audit_logs).
+    allowed_resources:
+      - All Intern resources
+      - v_sales_summary (customer_id omitted)
+      - v_monthly_product_sales (full metrics)
+      - product_price_history
+      - warehouses & inventory
+      - orders & order_items (no customer_id)
+      - CRM Deals, Leads & Quotes (analytics)
+    denied_resources:
+      - "customers (raw PII: emails, names, addresses)"
+      - "payments (raw transactions/settlements)"
+      - audit_logs
+    display_id: analyst_ops@company.local
+    avatar_initials: AN
+    operator_ids:
+      - analyst_ops@company.local
+      - analyst_ops
+      - analyst
+    pin_env: DEMO_PIN_ANALYST
+    allow_unmasked_pii: false
+    allow_domain_masked_email: true
+    allowed_doc_types:
+      - product
+      - product_ops
+      - promotions
+      - monthly_sales
+      - customer_segments
+      - schema
+    allowed_schema_relations:
+      - categories
+      - products
+      - promotions
+      - product_reviews
+      - v_monthly_revenue_trend
+      - v_monthly_product_sales
+      - v_sales_summary
+      - product_price_history
+      - warehouses
+      - inventory
+      - orders
+      - order_items
+
+  - name: manager
+    title: Manager (Full Business & CRM Manager)
+    short_badge: "Full access: all 12 tables, 3 views, PII & audit_logs"
+    summary: >-
+      Full read/write access across all e-commerce tables, CRM pipelines, customers,
+      payments, warehouses, inventory, RAG scopes, and RBAC audit_logs.
+    allowed_resources:
+      - All 12 E-Commerce tables (including customers, payments, audit_logs)
+      - All 3 analytical views (v_sales_summary, v_monthly_product_sales, v_monthly_revenue_trend)
+      - Full CRM Deals, Leads, Contacts, Accounts & Quotes
+      - All RAG vector & SQL scopes
+    denied_resources: []
+    display_id: manager_lead@company.local
+    avatar_initials: MG
+    operator_ids:
+      - manager_lead@company.local
+      - manager_lead
+      - manager
+    pin_env: DEMO_PIN_MANAGER
+    allow_unmasked_pii: true
+    allow_domain_masked_email: true
+    allowed_doc_types:
+      - product
+      - product_ops
+      - promotions
+      - monthly_sales
+      - customer_segments
+      - customer_pii
+      - payments
+      - schema
+    allowed_schema_relations:
+      - categories
+      - products
+      - promotions
+      - product_reviews
+      - v_monthly_revenue_trend
+      - v_monthly_product_sales
+      - v_sales_summary
+      - product_price_history
+      - warehouses
+      - inventory
+      - orders
+      - order_items
+      - customers
+      - payments
+      - audit_logs
+
+doc_types:
+  product:
+    sensitivity: public
+    allowed_roles: [intern, analyst, manager]
+  promotions:
+    sensitivity: public
+    allowed_roles: [intern, analyst, manager]
+  monthly_sales:
+    sensitivity: public
+    allowed_roles: [intern, analyst, manager]
+  schema:
+    sensitivity: role_filtered
+    allowed_roles: [intern, analyst, manager]
+  product_ops:
+    sensitivity: internal_ops
+    allowed_roles: [analyst, manager]
+  customer_segments:
+    sensitivity: restricted_analytics
+    allowed_roles: [analyst, manager]
+  customer_pii:
+    sensitivity: restricted_pii
+    allowed_roles: [manager]
+  payments:
+    sensitivity: restricted_financial
+    allowed_roles: [manager]
+
+tables:
+  ecom_categories:
+    description: Product categories
+    columns:
+      category_id: { type: integer, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+      name: { type: text, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+      slug: { type: text, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+
+  ecom_products:
+    description: Product catalog and internal cost basis
+    columns:
+      product_id: { type: integer, sensitivity: internal, allowed_roles: [analyst, manager] }
+      sku: { type: text, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+      name: { type: text, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+      category_id: { type: integer, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+      brand: { type: text, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+      unit_cost: { type: number, sensitivity: internal, allowed_roles: [analyst, manager] }
+      base_price: { type: number, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+      price_tier: { type: text, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+      is_active: { type: boolean, sensitivity: internal, allowed_roles: [manager] }
+
+  ecom_price_history:
+    description: Internal catalog price revisions and markdown dates
+    columns:
+      product_id: { type: integer, sensitivity: internal, allowed_roles: [analyst, manager] }
+      unit_price: { type: number, sensitivity: internal, allowed_roles: [analyst, manager] }
+      effective_from: { type: date, sensitivity: internal, allowed_roles: [analyst, manager] }
+      effective_to: { type: date, sensitivity: internal, allowed_roles: [analyst, manager] }
+      reason: { type: text, sensitivity: internal, allowed_roles: [analyst, manager] }
+
+  ecom_warehouses:
+    description: Fulfillment warehouse locations
+    columns:
+      warehouse_id: { type: integer, sensitivity: internal, allowed_roles: [analyst, manager] }
+      code: { type: text, sensitivity: internal, allowed_roles: [analyst, manager] }
+      name: { type: text, sensitivity: internal, allowed_roles: [analyst, manager] }
+      region: { type: text, sensitivity: internal, allowed_roles: [analyst, manager] }
+      country: { type: text, sensitivity: internal, allowed_roles: [analyst, manager] }
+
+  ecom_inventory:
+    description: Warehouse stock levels and reorder thresholds
+    columns:
+      warehouse_id: { type: integer, sensitivity: internal, allowed_roles: [analyst, manager] }
+      product_id: { type: integer, sensitivity: internal, allowed_roles: [analyst, manager] }
+      stock_on_hand: { type: integer, sensitivity: internal, allowed_roles: [analyst, manager] }
+      reorder_point: { type: integer, sensitivity: internal, allowed_roles: [analyst, manager] }
+
+  ecom_promotions:
+    description: Promotional campaigns
+    columns:
+      promotion_id: { type: integer, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+      promo_code: { type: text, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+      campaign_name: { type: text, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+      discount_pct: { type: number, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+      starts_at: { type: date, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+      ends_at: { type: date, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+
+  ecom_product_reviews:
+    description: Verified product reviews
+    columns:
+      review_id: { type: integer, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+      product_id: { type: integer, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+      customer_id: { type: integer, sensitivity: pii, allowed_roles: [manager] }
+      rating: { type: integer, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+      review_title: { type: text, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+      reviewed_at: { type: date, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+
+  ecom_customers:
+    description: Customer identities and segmentation (intern excluded from all columns)
+    columns:
+      customer_id: { type: integer, sensitivity: restricted_analytics, allowed_roles: [analyst, manager] }
+      full_name: { type: text, sensitivity: pii, allowed_roles: [manager] }
+      email: { type: text, sensitivity: pii, allowed_roles: [manager] }
+      segment: { type: text, sensitivity: restricted_analytics, allowed_roles: [analyst, manager] }
+      city: { type: text, sensitivity: pii, allowed_roles: [manager] }
+      country: { type: text, sensitivity: pii, allowed_roles: [manager] }
+      signup_date: { type: date, sensitivity: pii, allowed_roles: [manager] }
+
+  ecom_orders:
+    description: Customer orders
+    columns:
+      order_id: { type: integer, sensitivity: internal, allowed_roles: [manager] }
+      order_number: { type: text, sensitivity: internal, allowed_roles: [analyst, manager] }
+      customer_id: { type: integer, sensitivity: restricted_analytics, allowed_roles: [analyst, manager] }
+      order_status: { type: text, sensitivity: internal, allowed_roles: [analyst, manager] }
+      sales_channel: { type: text, sensitivity: internal, allowed_roles: [analyst, manager] }
+      order_date: { type: date, sensitivity: internal, allowed_roles: [analyst, manager] }
+      total_amount: { type: number, sensitivity: restricted_analytics, allowed_roles: [analyst, manager] }
+
+  ecom_order_items:
+    description: Order line items and cost at sale
+    columns:
+      order_id: { type: integer, sensitivity: internal, allowed_roles: [manager] }
+      product_id: { type: integer, sensitivity: internal, allowed_roles: [analyst, manager] }
+      quantity: { type: integer, sensitivity: internal, allowed_roles: [analyst, manager] }
+      unit_price_at_sale: { type: number, sensitivity: internal, allowed_roles: [analyst, manager] }
+      unit_cost_at_sale: { type: number, sensitivity: internal, allowed_roles: [manager] }
+      item_discount: { type: number, sensitivity: internal, allowed_roles: [analyst, manager] }
+      line_total: { type: number, sensitivity: internal, allowed_roles: [analyst, manager] }
+
+  ecom_payments:
+    description: Payment transactions and settlements (manager only)
+    columns:
+      payment_id: { type: integer, sensitivity: financial, allowed_roles: [manager] }
+      order_id: { type: integer, sensitivity: financial, allowed_roles: [manager] }
+      payment_method: { type: text, sensitivity: financial, allowed_roles: [manager] }
+      payment_status: { type: text, sensitivity: financial, allowed_roles: [manager] }
+      amount_paid: { type: number, sensitivity: financial, allowed_roles: [manager] }
+      paid_at: { type: date, sensitivity: financial, allowed_roles: [manager] }
+
+  v_monthly_revenue_trend:
+    description: Monthly e-commerce sales totals and MoM growth
+    columns:
+      sales_month: { type: date, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+      total_orders: { type: integer, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+      unique_customers: { type: integer, sensitivity: restricted_analytics, allowed_roles: [analyst, manager] }
+      net_merchandise_sales: { type: number, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+      gross_billed_amount: { type: number, sensitivity: restricted_analytics, allowed_roles: [analyst, manager] }
+      avg_order_value: { type: number, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+      prev_month_sales: { type: number, sensitivity: internal, allowed_roles: [manager] }
+      mom_growth_pct: { type: number, sensitivity: restricted_analytics, allowed_roles: [analyst, manager] }
+
+  v_monthly_product_sales:
+    description: Per-month product performance view
+    columns:
+      sales_month: { type: date, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+      category_name: { type: text, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+      sku: { type: text, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+      product_name: { type: text, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+      price_tier: { type: text, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+      order_count: { type: integer, sensitivity: internal, allowed_roles: [analyst, manager] }
+      units_sold: { type: integer, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+      min_selling_price: { type: number, sensitivity: internal, allowed_roles: [manager] }
+      avg_selling_price: { type: number, sensitivity: internal, allowed_roles: [analyst, manager] }
+      max_selling_price: { type: number, sensitivity: internal, allowed_roles: [manager] }
+      total_revenue: { type: number, sensitivity: public, allowed_roles: [intern, analyst, manager] }
+      total_gross_profit: { type: number, sensitivity: internal, allowed_roles: [analyst, manager] }
+
+  v_sales_summary:
+    description: Line-item commercial sales view
+    columns:
+      order_id: { type: integer, sensitivity: internal, allowed_roles: [manager] }
+      order_number: { type: text, sensitivity: internal, allowed_roles: [analyst, manager] }
+      order_date: { type: date, sensitivity: internal, allowed_roles: [manager] }
+      sales_month: { type: date, sensitivity: internal, allowed_roles: [analyst, manager] }
+      sales_channel: { type: text, sensitivity: internal, allowed_roles: [analyst, manager] }
+      customer_id: { type: integer, sensitivity: pii, allowed_roles: [manager] }
+      customer_segment: { type: text, sensitivity: restricted_analytics, allowed_roles: [analyst, manager] }
+      customer_country: { type: text, sensitivity: restricted_analytics, allowed_roles: [analyst, manager] }
+      warehouse_code: { type: text, sensitivity: internal, allowed_roles: [analyst, manager] }
+      promo_code: { type: text, sensitivity: internal, allowed_roles: [manager] }
+      sku: { type: text, sensitivity: internal, allowed_roles: [analyst, manager] }
+      product_name: { type: text, sensitivity: internal, allowed_roles: [analyst, manager] }
+      quantity: { type: integer, sensitivity: internal, allowed_roles: [analyst, manager] }
+      unit_price_at_sale: { type: number, sensitivity: internal, allowed_roles: [analyst, manager] }
+      unit_cost_at_sale: { type: number, sensitivity: internal, allowed_roles: [manager] }
+      net_item_revenue: { type: number, sensitivity: internal, allowed_roles: [analyst, manager] }
+      gross_profit: { type: number, sensitivity: internal, allowed_roles: [analyst, manager] }
+
+  audit_logs:
+    description: RBAC audit trail (manager only)
+    columns:
+      audit_id: { type: integer, sensitivity: audit, allowed_roles: [manager] }
+      event_ts: { type: date, sensitivity: audit, allowed_roles: [manager] }
+      actor_role: { type: text, sensitivity: audit, allowed_roles: [manager] }
+      action: { type: text, sensitivity: audit, allowed_roles: [manager] }
+      resource: { type: text, sensitivity: audit, allowed_roles: [manager] }
+      decision: { type: text, sensitivity: audit, allowed_roles: [manager] }
+      reason: { type: text, sensitivity: audit, allowed_roles: [manager] }
+      result_count: { type: integer, sensitivity: audit, allowed_roles: [manager] }
+
+  contacts:
+    description: CRM contacts (PII protected)
+    columns:
+      email: { type: text, sensitivity: pii, allowed_roles: [manager] }
+
+  leads:
+    description: CRM leads (PII protected)
+    columns:
+      email: { type: text, sensitivity: pii, allowed_roles: [manager] }
+
+  accounts:
+    description: CRM accounts (commercial sensitivity)
+    columns:
+      phone: { type: text, sensitivity: pii, allowed_roles: [manager] }
+
+  quotes:
+    description: Commercial CRM quotes
+    columns:
+      grand_total: { type: number, sensitivity: financial, allowed_roles: [analyst, manager] }
+
+metrics:
+  monthly_revenue:
+    table: v_monthly_revenue_trend
+    value: net_merchandise_sales
+    time: sales_month
+    dimension: sales_month
+    description: Monthly net merchandise sales across fulfilled orders
+
+  product_revenue:
+    table: v_monthly_product_sales
+    value: total_revenue
+    time: sales_month
+    dimension: category_name
+    description: Product revenue grouped by category and month
+
+  product_gross_profit:
+    table: v_monthly_product_sales
+    value: total_gross_profit
+    time: sales_month
+    dimension: price_tier
+    description: Product gross profit grouped by price tier and month
+
+category_dimensions:
+  product_category:
+    table: ecom_categories
+    column: name
+    description: Catalog product category dimension
+  customer_segment:
+    table: ecom_customers
+    column: segment
+    description: E-commerce customer segment dimension
+  price_tier:
+    table: ecom_products
+    column: price_tier
+    description: Product pricing tier dimension
+
+synonyms:
+  monthly_revenue_trend: [aov, average order, gross billed, mom growth, monthly revenue, revenue trend, sales trend]
+  public_catalog: [sku, catalog, product, margin, unit cost, price tier]
+  inventory_levels: [inventory, stock, warehouse, reorder]
+  promotions_overview: [promo, promotion, discount, campaign, coupon]
+  payment_transactions: [payment, settlement, upi, wire, card, refund]
+
+restricted_topic_rules:
+  intern:
+    - pattern: '\b(customer|customers|email|emails|address|addresses|phone|pii|client list|customer segment)\b'
+      reason: "Intern role cannot access customer PII, identities, or customer segment records."
+    - pattern: '\b(payment|payments|credit card|debit card|upi|wire transfer|net banking|wallet|settlement|paid_at|amount_paid)\b'
+      reason: "Intern role cannot access payment methods or financial settlement records."
+    - pattern: '\b(unit cost|unit_cost|cost price|margin|gross profit|total_gross_profit|profitability|price history|price_history|markdown history)\b'
+      reason: "Intern role cannot access unit costs, profit margins, or internal price history."
+    - pattern: '\b(warehouse|warehouses|inventory|stock|stock_on_hand|reorder_point)\b'
+      reason: "Intern role cannot access warehouse locations or inventory stock internals."
+    - pattern: '\b(order_items|order items|raw orders|v_sales_summary|sales_summary|line_total|unit_price_at_sale)\b'
+      reason: "Intern role cannot access raw orders, order line items, or granular sales_summary records."
+    - pattern: '\b(audit_log|audit_logs|audit log)\b'
+      reason: "Intern role cannot access RBAC audit_logs."
+
+  analyst:
+    - pattern: '\b(email|emails|address|addresses|full_name|customer pii|customer list|customer record|customers table|pii|identities)\b'
+      reason: "Analyst role cannot access raw customer PII (names, emails, or addresses)."
+    - pattern: '\b(payment|payments|credit card|debit card|upi|wire transfer|net banking|wallet|settlement|payment_status|amount_paid|paid_at)\b'
+      reason: "Analyst role cannot access raw payment transaction or settlement details."
+    - pattern: '\b(audit_log|audit_logs|audit log)\b'
+      reason: "Analyst role cannot access RBAC audit_logs (manager only)."
+
+  manager: []
+
+output_restricted_rules:
+  intern:
+    - pattern: '\b(unit_cost|unit cost|cost_price|cost price|base_margin|gross_profit|total_gross_profit|gross margin|profit margin|price_history|product_price_history|old_price|new_price|markdown history)\b'
+      reason: "Intern output cannot expose unit costs, profit margins, or price history."
+    - pattern: '\b(stock_on_hand|reorder_point|warehouse_code|warehouses table|inventory table)\b'
+      reason: "Intern output cannot expose warehouse inventory or stock levels."
+    - pattern: '\b(ecom_customers|ecom_payments|payment_method|payment_status|amount_paid|paid_at|payment settlement|settlements?)\b'
+      reason: "Intern output cannot expose customer or payment settlement internals."
+    - pattern: '\b(v_sales_summary|order_items|line_total|unit_price_at_sale|audit_logs|audit_log)\b'
+      reason: "Intern output cannot expose granular order line items or audit logs."
+    - pattern: '\b(customer_pii|product_ops|customer_segments)\b'
+      reason: "Intern output cannot expose restricted document scopes."
+
+  analyst:
+    - pattern: '\b(ecom_customers|ecom_payments|payment_method|payment_status|amount_paid|paid_at|customer_pii|full_name)\b'
+      reason: "Analyst output cannot expose customer PII or payment settlement internals."
+    - pattern: '\b(audit_logs|audit_log)\b'
+      reason: "Analyst output cannot expose RBAC audit logs."
+
+  manager: []
+
+crm_output_table_rules:
+  crm_leads:
+    resource: leads
+    action: read
+    columns: [name, company, status, estimated_value, email]
+  crm_deals:
+    resource: deals
+    action: read
+    columns: [title, account_name, stage, value]
+
+sql_templates:
+  monthly_revenue_trend:
+    title: Monthly Revenue Trend (9 Months)
+    description: Monthly e-commerce sales totals and MoM growth across 2026.
+    resource: v_monthly_revenue_trend
+    from_clause: v_monthly_revenue_trend m
+    where_clause: ""
+    order_by: m.sales_month ASC
+    default_limit: 12
+    routing_priority: 10
+    routing_pattern: 'monthly revenue|revenue trend|sales trend|mom growth|gross billed|average order|aov|\brevenue\b|\bsales\b'
+    routing_keywords: [monthly revenue, revenue trend, sales trend, mom growth, gross billed, average order, aov, revenue, sales]
+    columns_by_role:
+      intern: [sales_month, total_orders, net_merchandise_sales, avg_order_value]
+      analyst: [sales_month, total_orders, unique_customers, net_merchandise_sales, gross_billed_amount, avg_order_value, mom_growth_pct]
+      manager: [sales_month, total_orders, unique_customers, net_merchandise_sales, gross_billed_amount, avg_order_value, prev_month_sales, mom_growth_pct]
+    column_expressions:
+      sales_month: m.sales_month
+      total_orders: m.total_orders
+      unique_customers: m.unique_customers
+      net_merchandise_sales: m.net_merchandise_sales
+      gross_billed_amount: m.gross_billed_amount
+      avg_order_value: m.avg_order_value
+      prev_month_sales: m.prev_month_sales
+      mom_growth_pct: m.mom_growth_pct
+
+  monthly_product_sales:
+    title: Monthly Product Sales
+    description: Per-month product sales (cost/margin columns hidden from intern).
+    resource: v_monthly_product_sales
+    from_clause: v_monthly_product_sales mp
+    where_clause: ""
+    order_by: mp.sales_month DESC, mp.total_revenue DESC
+    default_limit: 30
+    routing_priority: 20
+    routing_pattern: 'top product|best selling|units sold|product sales|monthly product'
+    routing_keywords: [top product, best selling, units sold, product sales, monthly product]
+    columns_by_role:
+      intern: [sales_month, category_name, sku, product_name, price_tier, units_sold, total_revenue]
+      analyst: [sales_month, category_name, sku, product_name, price_tier, order_count, units_sold, avg_selling_price, total_revenue, total_gross_profit]
+      manager: [sales_month, category_name, sku, product_name, price_tier, order_count, units_sold, min_selling_price, avg_selling_price, max_selling_price, total_revenue, total_gross_profit]
+    column_expressions:
+      sales_month: mp.sales_month
+      category_name: mp.category_name
+      sku: mp.sku
+      product_name: mp.product_name
+      price_tier: mp.price_tier
+      order_count: mp.order_count
+      units_sold: mp.units_sold
+      min_selling_price: mp.min_selling_price
+      avg_selling_price: mp.avg_selling_price
+      max_selling_price: mp.max_selling_price
+      total_revenue: mp.total_revenue
+      total_gross_profit: mp.total_gross_profit
+
+  promotions_overview:
+    title: Promotional Campaigns
+    description: Active and historical promotional discount campaigns.
+    resource: promotions
+    from_clause: ecom_promotions pr
+    where_clause: ""
+    order_by: pr.starts_at ASC
+    default_limit: 20
+    routing_priority: 30
+    routing_pattern: 'promo|promotion|discount|campaign|coupon'
+    routing_keywords: [promo, promotion, discount, campaign, coupon]
+    columns_by_role:
+      intern: [promo_code, campaign_name, discount_pct, starts_at, ends_at]
+      analyst: [promo_code, campaign_name, discount_pct, starts_at, ends_at]
+      manager: [promo_code, campaign_name, discount_pct, starts_at, ends_at]
+    column_expressions:
+      promo_code: pr.promo_code
+      campaign_name: pr.campaign_name
+      discount_pct: pr.discount_pct
+      starts_at: pr.starts_at
+      ends_at: pr.ends_at
+
+  inventory_levels:
+    title: Warehouse Inventory Levels
+    description: Stock on hand and reorder thresholds per warehouse (analyst & manager only).
+    resource: inventory
+    from_clause: >-
+      ecom_inventory i JOIN ecom_warehouses w ON w.warehouse_id = i.warehouse_id
+      JOIN ecom_products p ON p.product_id = i.product_id
+    where_clause: ""
+    order_by: i.stock_on_hand ASC
+    default_limit: 36
+    routing_priority: 40
+    routing_pattern: 'inventory|stock|warehouse|reorder'
+    routing_keywords: [inventory, stock, warehouse, reorder]
+    columns_by_role:
+      analyst: [warehouse_code, region, sku, product_name, stock_on_hand, reorder_point]
+      manager: [warehouse_code, region, sku, product_name, stock_on_hand, reorder_point]
+    column_expressions:
+      warehouse_code: w.code
+      region: w.region
+      sku: p.sku
+      product_name: p.name
+      stock_on_hand: i.stock_on_hand
+      reorder_point: i.reorder_point
+
+  price_history:
+    title: Product Price History
+    description: Internal catalog price revisions and markdown dates (analyst & manager only).
+    resource: product_price_history
+    from_clause: ecom_price_history ph JOIN ecom_products p ON p.product_id = ph.product_id
+    where_clause: ""
+    order_by: ph.effective_from DESC, p.sku ASC
+    default_limit: 40
+    routing_priority: 50
+    routing_pattern: 'price history|markdown|revision|price change'
+    routing_keywords: [price history, markdown, revision, price change]
+    columns_by_role:
+      analyst: [sku, product_name, unit_price, effective_from, effective_to, reason]
+      manager: [sku, product_name, unit_price, effective_from, effective_to, reason]
+    column_expressions:
+      sku: p.sku
+      product_name: p.name
+      unit_price: ph.unit_price
+      effective_from: ph.effective_from
+      effective_to: ph.effective_to
+      reason: ph.reason
+
+  product_reviews_summary:
+    title: Product Reviews (Verified Purchases)
+    description: Recent customer ratings and review titles (customer PII hidden for intern/analyst).
+    resource: product_reviews
+    from_clause: >-
+      ecom_product_reviews r JOIN ecom_products p ON p.product_id = r.product_id
+      JOIN ecom_customers c ON c.customer_id = r.customer_id
+    where_clause: ""
+    order_by: r.reviewed_at DESC
+    default_limit: 25
+    routing_priority: 60
+    routing_pattern: 'review|rating|feedback|stars'
+    routing_keywords: [review, rating, feedback, stars]
+    columns_by_role:
+      intern: [sku, product_name, rating, review_title, reviewed_date]
+      analyst: [sku, product_name, rating, review_title, customer_segment, reviewed_date]
+      manager: [review_id, sku, product_name, customer_name, rating, review_title, reviewed_at]
+    column_expressions:
+      review_id: r.review_id
+      sku: p.sku
+      product_name: p.name
+      customer_segment: c.segment
+      customer_name: c.full_name
+      rating: r.rating
+      review_title: r.review_title
+      reviewed_date: "substr(r.reviewed_at, 1, 10)"
+      reviewed_at: r.reviewed_at
+
+  customer_pii:
+    title: Customer PII Records
+    description: Customer full names, emails, cities, and acquisition channels (manager only).
+    resource: customers
+    from_clause: ecom_customers c
+    where_clause: ""
+    order_by: c.customer_id ASC
+    default_limit: 30
+    routing_priority: 70
+    routing_pattern: 'customer|email|pii|buyer|phone|address'
+    routing_keywords: [customer, email, pii, buyer, phone, address]
+    columns_by_role:
+      manager: [customer_id, full_name, email, segment, city, country, signup_date]
+    column_expressions:
+      customer_id: c.customer_id
+      full_name: c.full_name
+      email: c.email
+      segment: c.segment
+      city: c.city
+      country: c.country
+      signup_date: c.signup_date
+
+  payment_transactions:
+    title: Payment Transactions & Settlements
+    description: Raw payment methods, statuses, amounts, and settlement timestamps (manager only).
+    resource: payments
+    from_clause: ecom_payments pay JOIN ecom_orders o ON o.order_id = pay.order_id
+    where_clause: ""
+    order_by: pay.payment_id DESC
+    default_limit: 30
+    routing_priority: 80
+    routing_pattern: 'payment|settlement|upi|wire|card|refund|paid'
+    routing_keywords: [payment, settlement, upi, wire, card, refund, paid]
+    columns_by_role:
+      manager: [payment_id, order_number, payment_method, payment_status, amount_paid, paid_at]
+    column_expressions:
+      payment_id: pay.payment_id
+      order_number: o.order_number
+      payment_method: pay.payment_method
+      payment_status: pay.payment_status
+      amount_paid: pay.amount_paid
+      paid_at: pay.paid_at
+
+  audit_logs_view:
+    title: RBAC Audit Logs
+    description: PEP allow/deny audit trail (manager only).
+    resource: audit_logs
+    from_clause: audit_logs a
+    where_clause: ""
+    order_by: a.event_ts DESC, a.audit_id DESC
+    default_limit: 50
+    routing_priority: 90
+    routing_pattern: 'audit|access log|security log|denied log'
+    routing_keywords: [audit, access log, security log, denied log]
+    columns_by_role:
+      manager: [audit_id, event_ts, actor_role, action, resource, decision, reason, result_count]
+    column_expressions:
+      audit_id: a.audit_id
+      event_ts: a.event_ts
+      actor_role: a.actor_role
+      action: a.action
+      resource: a.resource
+      decision: a.decision
+      reason: a.reason
+      result_count: a.result_count
+
+  public_catalog:
+    title: Product Catalog & Price Tiers
+    description: Products with category and pricing tier (unit_cost hidden from intern).
+    resource: products
+    from_clause: ecom_products p JOIN ecom_categories c ON c.category_id = p.category_id
+    where_clause: ""
+    order_by: p.base_price DESC
+    default_limit: 36
+    routing_priority: 100
+    routing_pattern: 'product|catalog|sku|margin|unit cost|price tier|brand|category|espresso|coffee|laptop|audio|headphone|chair|desk|kitchen|electronics'
+    routing_keywords: [product, catalog, sku, margin, unit cost, price tier, brand, category, espresso, coffee, laptop, audio, headphone, chair, desk, kitchen, electronics]
+    columns_by_role:
+      intern: [sku, product_name, category, brand, price_tier, base_price]
+      analyst: [product_id, sku, product_name, category, brand, price_tier, base_price, unit_cost, base_margin]
+      manager: [product_id, sku, product_name, category, brand, price_tier, base_price, unit_cost, base_margin, is_active]
+    column_expressions:
+      product_id: p.product_id
+      sku: p.sku
+      product_name: p.name
+      category: c.name
+      brand: p.brand
+      price_tier: p.price_tier
+      base_price: p.base_price
+      unit_cost: p.unit_cost
+      base_margin: "ROUND(p.base_price - p.unit_cost, 2)"
+      is_active: p.is_active
+
+  orders_line_items:
+    title: Orders & Line Items
+    description: Order header and item pricing records (customer_id omitted for analyst).
+    resource: orders+order_items
+    from_clause: >-
+      ecom_order_items oi JOIN ecom_orders o ON o.order_id = oi.order_id
+      JOIN ecom_products p ON p.product_id = oi.product_id
+    where_clause: ""
+    order_by: o.order_date DESC, oi.order_item_id DESC
+    default_limit: 30
+    routing_priority: 110
+    routing_pattern: 'order|orders|line item|fulfillment|shipment|shipped'
+    routing_keywords: [order, orders, line item, fulfillment, shipment, shipped]
+    columns_by_role:
+      analyst: [order_number, order_status, sales_channel, order_date, sku, quantity, unit_price_at_sale, item_discount, line_total]
+      manager: [order_id, order_number, customer_id, order_status, sales_channel, order_date, sku, quantity, unit_price_at_sale, unit_cost_at_sale, item_discount, line_total]
+    column_expressions:
+      order_id: o.order_id
+      order_number: o.order_number
+      customer_id: o.customer_id
+      order_status: o.order_status
+      sales_channel: o.sales_channel
+      order_date: o.order_date
+      sku: p.sku
+      quantity: oi.quantity
+      unit_price_at_sale: oi.unit_price_at_sale
+      unit_cost_at_sale: oi.unit_cost_at_sale
+      item_discount: oi.item_discount
+      line_total: oi.line_total
+    role_expression_overrides:
+      analyst:
+        order_date: "substr(o.order_date, 1, 10)"
+
+  sales_summary:
+    title: Granular Sales Summary View
+    description: Line-item commercial sales view (analyst & manager only; customer_id masked for analyst).
+    resource: v_sales_summary
+    from_clause: v_sales_summary vs
+    where_clause: ""
+    order_by: vs.order_date DESC
+    default_limit: 25
+    routing_priority: 999
+    routing_keywords: []
+    columns_by_role:
+      analyst: [order_number, sales_month, sales_channel, customer_segment, customer_country, warehouse_code, sku, product_name, quantity, unit_price_at_sale, net_item_revenue, gross_profit]
+      manager: [order_id, order_number, order_date, customer_id, customer_segment, warehouse_code, promo_code, sku, quantity, unit_price_at_sale, unit_cost_at_sale, net_item_revenue, gross_profit]
+    column_expressions:
+      order_id: vs.order_id
+      order_number: vs.order_number
+      order_date: vs.order_date
+      sales_month: vs.sales_month
+      sales_channel: vs.sales_channel
+      customer_id: vs.customer_id
+      customer_segment: vs.customer_segment
+      customer_country: vs.customer_country
+      warehouse_code: vs.warehouse_code
+      promo_code: vs.promo_code
+      sku: vs.sku
+      product_name: vs.product_name
+      quantity: vs.quantity
+      unit_price_at_sale: vs.unit_price_at_sale
+      unit_cost_at_sale: vs.unit_cost_at_sale
+      net_item_revenue: vs.net_item_revenue
+      gross_profit: vs.gross_profit
+
+ingestion_sources:
+  - id: product_catalog
+    doc_type: product
+    source_table: ecom_products
+    tables_used:
+      ecom_products: [sku, name, brand, price_tier, base_price]
+      ecom_categories: [name]
+      ecom_product_reviews: [review_id, rating]
+    from_clause: >-
+      ecom_products p
+      JOIN ecom_categories c ON c.category_id = p.category_id
+      LEFT JOIN ecom_product_reviews r ON r.product_id = p.product_id
+    group_by: p.product_id, p.sku, p.name, c.name, p.brand, p.price_tier, p.base_price
+    order_by: p.product_id ASC
+    select_fields:
+      product_id: p.product_id
+      sku: p.sku
+      name: p.name
+      category: c.name
+      brand: p.brand
+      price_tier: p.price_tier
+      base_price: p.base_price
+      review_count: "COUNT(r.review_id)"
+      avg_rating: "ROUND(COALESCE(AVG(r.rating), 0), 2)"
+    format_fields:
+      base_price: fmt_num
+      avg_rating: fmt_num
+      review_count: int
+    doc_key_template: "product:{sku}"
+    content_template: >-
+      Product {name} (SKU: {sku}) in category {category} by brand {brand}. Price tier: {price_tier}. Base retail price: ${base_price}. Customer rating: {avg_rating}/5 across {review_count} verified reviews.
+    metadata_fields:
+      sku: str:sku
+      category: str:category
+      tier: str:price_tier
+
+  - id: product_ops_margins
+    doc_type: product_ops
+    source_table: ecom_products+ecom_inventory
+    tables_used:
+      ecom_products: [product_id, sku, name, unit_cost, base_price]
+    from_clause: ecom_products
+    order_by: product_id ASC
+    select_fields:
+      product_id: product_id
+      sku: sku
+      name: name
+      unit_cost: unit_cost
+      base_price: base_price
+      margin: "ROUND(base_price - unit_cost, 2)"
+    margin_percent_expr:
+      base: base_price
+      cost: unit_cost
+    format_fields:
+      unit_cost: fmt_num
+      base_price: fmt_num
+      margin: fmt_num
+    doc_key_template: "product_ops:{sku}"
+    content_template: >-
+      Operations & Margin for {name} ({sku}): unit_cost=${unit_cost}, base_price=${base_price}, gross_margin=${margin} ({margin_pct}%).
+    metadata_fields:
+      sku: str:sku
+      unit_cost: num_or_int:unit_cost
+      margin: num_or_int:margin
+
+  - id: inventory_alerts
+    doc_type: product_ops
+    source_table: ecom_inventory
+    tables_used:
+      ecom_warehouses: [code, region]
+      ecom_products: [sku, name]
+      ecom_inventory: [stock_on_hand, reorder_point]
+    from_clause: >-
+      ecom_inventory i
+      JOIN ecom_warehouses w ON w.warehouse_id = i.warehouse_id
+      JOIN ecom_products p ON p.product_id = i.product_id
+    where_clause: i.stock_on_hand < i.reorder_point
+    order_by: w.code ASC, p.sku ASC
+    select_fields:
+      code: w.code
+      region: w.region
+      sku: p.sku
+      name: p.name
+      stock_on_hand: i.stock_on_hand
+      reorder_point: i.reorder_point
+    format_fields:
+      stock_on_hand: int
+      reorder_point: int
+    doc_key_template: "inventory_alert:{code}:{sku}"
+    content_template: >-
+      Low Inventory Alert at warehouse {code} ({region}): {name} ({sku}) has {stock_on_hand} units on hand, below reorder point of {reorder_point}.
+    metadata_fields:
+      code: str:code
+      region: str:region
+      sku: str:sku
+      name: str:name
+      stock_on_hand: int:stock_on_hand
+      reorder_point: int:reorder_point
+
+  - id: promotions
+    doc_type: promotions
+    source_table: ecom_promotions
+    tables_used:
+      ecom_promotions: [promotion_id, promo_code, campaign_name, discount_pct, starts_at, ends_at]
+    from_clause: ecom_promotions
+    order_by: promotion_id ASC
+    select_fields:
+      promotion_id: promotion_id
+      promo_code: promo_code
+      campaign_name: campaign_name
+      discount_pct: discount_pct
+      starts_at: starts_at
+      ends_at: ends_at
+    format_fields:
+      discount_pct: fmt_num
+    doc_key_template: "promo:{promo_code}"
+    content_template: >-
+      Promotion {promo_code}: "{campaign_name}" offers {discount_pct}% discount, active from {starts_at} to {ends_at}.
+    metadata_fields:
+      promotion_id: int:promotion_id
+      promo_code: str:promo_code
+      campaign_name: str:campaign_name
+      discount_pct: num_or_int:discount_pct
+      starts_at: str:starts_at
+      ends_at: str:ends_at
+
+  - id: monthly_sales
+    doc_type: monthly_sales
+    source_table: v_monthly_revenue_trend
+    tables_used:
+      v_monthly_revenue_trend: [sales_month, total_orders, net_merchandise_sales, avg_order_value]
+    from_clause: v_monthly_revenue_trend
+    order_by: sales_month ASC
+    select_fields:
+      sales_month: sales_month
+      total_orders: total_orders
+      unique_customers: unique_customers
+      net_merchandise_sales: net_merchandise_sales
+      gross_billed_amount: gross_billed_amount
+      avg_order_value: avg_order_value
+      prev_month_sales: prev_month_sales
+      mom_growth_pct: mom_growth_pct
+    format_fields:
+      total_orders: int
+      net_merchandise_sales: fmt_num
+      avg_order_value: fmt_num
+      mom_growth_pct: na_or_num
+    doc_key_template: "monthly:{sales_month}"
+    content_template: >-
+      Monthly Sales {sales_month}: {total_orders} completed/shipped orders, net merchandise sales ${net_merchandise_sales}, average order value ${avg_order_value}, MoM growth {mom_growth_pct}%.
+    metadata_fields:
+      sales_month: str:sales_month
+      total_orders: int:total_orders
+      unique_customers: int:unique_customers
+      net_merchandise_sales: num_or_int:net_merchandise_sales
+      gross_billed_amount: num_or_int:gross_billed_amount
+      avg_order_value: num_or_int:avg_order_value
+      prev_month_sales: nullable_num_or_int:prev_month_sales
+      mom_growth_pct: nullable_num_or_int:mom_growth_pct
+
+  - id: customer_segments
+    doc_type: customer_segments
+    source_table: ecom_customers+ecom_orders
+    tables_used:
+      ecom_customers: [customer_id, segment]
+      ecom_orders: [total_amount, order_status]
+    from_clause: >-
+      ecom_customers c
+      LEFT JOIN ecom_orders o ON o.customer_id = c.customer_id AND o.order_status IN ('completed', 'shipped')
+    group_by: c.segment
+    order_by: c.segment ASC
+    select_fields:
+      segment: c.segment
+      customer_count: "COUNT(DISTINCT c.customer_id)"
+      order_count: "COUNT(o.order_id)"
+      total_revenue: "ROUND(COALESCE(SUM(o.total_amount), 0), 2)"
+    format_fields:
+      customer_count: int
+      order_count: int
+      total_revenue: fmt_num
+    doc_key_template: "segment:{segment}"
+    content_template: >-
+      Customer Segment "{segment}": {customer_count} customers placed {order_count} fulfilled orders totaling ${total_revenue}.
+    metadata_fields:
+      segment: str:segment
+      customer_count: int:customer_count
+      order_count: int:order_count
+      total_revenue: num_or_int:total_revenue
+
+  - id: customer_pii
+    doc_type: customer_pii
+    source_table: ecom_customers
+    tables_used:
+      ecom_customers: [customer_id, full_name, email, segment, city, country]
+      ecom_orders: [total_amount]
+    from_clause: >-
+      ecom_customers c
+      JOIN ecom_orders o ON o.customer_id = c.customer_id AND o.order_status IN ('completed', 'shipped')
+    group_by: c.customer_id, c.full_name, c.email, c.segment, c.city, c.country
+    order_by: lifetime_spend DESC, c.customer_id ASC
+    limit: 30
+    select_fields:
+      customer_id: c.customer_id
+      full_name: c.full_name
+      email: c.email
+      segment: c.segment
+      city: c.city
+      country: c.country
+      lifetime_spend: "ROUND(COALESCE(SUM(o.total_amount), 0), 2)"
+    format_fields:
+      customer_id: int
+      lifetime_spend: fmt_num
+    doc_key_template: "customer_pii:{customer_id}"
+    content_template: >-
+      Customer PII Record #{customer_id}: {full_name} ({email}), segment={segment}, location={city}, {country}, lifetime spend=${lifetime_spend}.
+    metadata_fields:
+      customer_id: int:customer_id
+      full_name: str:full_name
+      email: str:email
+      segment: str:segment
+      city: str:city
+      country: str:country
+      lifetime_spend: num_or_int:lifetime_spend
+
+  - id: payments
+    doc_type: payments
+    source_table: ecom_payments
+    tables_used:
+      ecom_payments: [payment_method, payment_status, amount_paid]
+    from_clause: ecom_payments
+    group_by: payment_method, payment_status
+    order_by: payment_method ASC, payment_status ASC
+    select_fields:
+      payment_method: payment_method
+      payment_status: payment_status
+      tx_count: "COUNT(*)"
+      total_amount: "ROUND(COALESCE(SUM(amount_paid), 0), 2)"
+    format_fields:
+      tx_count: int
+      total_amount: fmt_num
+    doc_key_template: "payment:{payment_method}:{payment_status}"
+    content_template: >-
+      Payment Settlement Group: method={payment_method}, status={payment_status}, transactions={tx_count}, total=${total_amount}.
+    metadata_fields:
+      payment_method: str:payment_method
+      payment_status: str:payment_status
+      tx_count: int:tx_count
+      total_amount: num_or_int:total_amount
+
+  - id: schema_policy
+    doc_type: schema
+    source_table: audit_logs
+    tables_used:
+      audit_logs: [audit_id]
+    static_documents:
+      - doc_key: schema:rbac_policy
+        content: >-
+          RBAC Policy Architecture: 3 roles — intern (public catalog, promotions, monthly_sales, reviews without PII), analyst (adds unit costs, margins, price_history, warehouse inventory, order line items, customer segments; blocks raw PII & payments), manager (full access across all 12 tables, 3 analytical views, customer PII, payments, and audit_logs).
+        metadata:
+          roles: [intern, analyst, manager]

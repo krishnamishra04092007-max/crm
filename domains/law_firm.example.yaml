@@ -1,0 +1,210 @@
+name: law_firm_demo
+description: Sample domain configuration for a law firm (paralegal < associate < partner)
+
+roles:
+  - name: paralegal
+    title: Paralegal (Matter Intake & Public Dockets)
+    short_badge: Open matter summaries & practice areas
+    summary: View open matters and practice categories without confidential client PII or partner billing rates.
+    allowed_resources:
+      - matters (non-confidential summary columns)
+    denied_resources:
+      - clients (contact PII)
+      - invoices (trust accounting & partner rates)
+    display_id: paralegal@firm.local
+    avatar_initials: PA
+    operator_ids: [paralegal@firm.local, paralegal]
+    pin_env: DEMO_PIN_PARALEGAL
+    allow_unmasked_pii: false
+    allow_domain_masked_email: false
+    allowed_doc_types: [matter_summary, schema]
+    allowed_schema_relations: [matters]
+
+  - name: associate
+    title: Associate (Case Analytics & Matter Billing)
+    short_badge: Matter hours, practice analytics & invoice totals
+    summary: View matters, billed hours, and invoice summaries without partner realization rates or client contact PII.
+    allowed_resources:
+      - matters
+      - invoices (excluding partner_rate)
+    denied_resources:
+      - clients (raw PII)
+    display_id: associate@firm.local
+    avatar_initials: AS
+    operator_ids: [associate@firm.local, associate]
+    pin_env: DEMO_PIN_ASSOCIATE
+    allow_unmasked_pii: false
+    allow_domain_masked_email: true
+    allowed_doc_types: [matter_summary, matter_billing, schema]
+    allowed_schema_relations: [matters, invoices]
+
+  - name: partner
+    title: Managing Partner (Full Firm & Client Access)
+    short_badge: Full access to matters, clients & invoices
+    summary: Full access across all legal matters, client PII, trust balances, and partner realization rates.
+    allowed_resources:
+      - matters
+      - clients
+      - invoices
+    denied_resources: []
+    display_id: partner@firm.local
+    avatar_initials: PT
+    operator_ids: [partner@firm.local, partner]
+    pin_env: DEMO_PIN_PARTNER
+    allow_unmasked_pii: true
+    allow_domain_masked_email: true
+    allowed_doc_types: [matter_summary, matter_billing, client_pii, invoices, schema]
+    allowed_schema_relations: [matters, clients, invoices]
+
+doc_types:
+  matter_summary:
+    sensitivity: public
+    allowed_roles: [paralegal, associate, partner]
+  schema:
+    sensitivity: role_filtered
+    allowed_roles: [paralegal, associate, partner]
+  matter_billing:
+    sensitivity: internal_ops
+    allowed_roles: [associate, partner]
+  client_pii:
+    sensitivity: restricted_pii
+    allowed_roles: [partner]
+  invoices:
+    sensitivity: restricted_financial
+    allowed_roles: [partner]
+
+tables:
+  matters:
+    description: Legal matters and practice areas
+    columns:
+      matter_id: { type: integer, sensitivity: public, allowed_roles: [paralegal, associate, partner] }
+      matter_code: { type: text, sensitivity: public, allowed_roles: [paralegal, associate, partner] }
+      title: { type: text, sensitivity: public, allowed_roles: [paralegal, associate, partner] }
+      practice_area: { type: text, sensitivity: public, allowed_roles: [paralegal, associate, partner] }
+      status: { type: text, sensitivity: public, allowed_roles: [paralegal, associate, partner] }
+      opened_on: { type: date, sensitivity: public, allowed_roles: [paralegal, associate, partner] }
+      budget_cap: { type: number, sensitivity: internal, allowed_roles: [associate, partner] }
+      partner_rate: { type: number, sensitivity: financial, allowed_roles: [partner] }
+
+  clients:
+    description: Firm clients and confidential contact details
+    columns:
+      client_id: { type: integer, sensitivity: restricted_analytics, allowed_roles: [associate, partner] }
+      client_name: { type: text, sensitivity: pii, allowed_roles: [partner] }
+      contact_email: { type: text, sensitivity: pii, allowed_roles: [partner] }
+      retainer_tier: { type: text, sensitivity: restricted_analytics, allowed_roles: [associate, partner] }
+
+  invoices:
+    description: Matter invoices and trust accounting
+    columns:
+      invoice_id: { type: integer, sensitivity: financial, allowed_roles: [partner] }
+      matter_id: { type: integer, sensitivity: internal, allowed_roles: [associate, partner] }
+      billed_date: { type: date, sensitivity: internal, allowed_roles: [associate, partner] }
+      billed_hours: { type: number, sensitivity: internal, allowed_roles: [associate, partner] }
+      amount_billed: { type: number, sensitivity: financial, allowed_roles: [partner] }
+      trust_balance: { type: number, sensitivity: financial, allowed_roles: [partner] }
+
+metrics:
+  billed_revenue:
+    table: invoices
+    value: amount_billed
+    time: billed_date
+    dimension: matter_id
+    description: Billed invoice revenue by matter and date
+
+category_dimensions:
+  practice_area:
+    table: matters
+    column: practice_area
+    description: Legal practice area dimension
+
+synonyms:
+  matters_overview: [matter, case, docket, practice area]
+  invoices_overview: [invoice, billing, retainer, trust balance]
+
+restricted_topic_rules:
+  paralegal:
+    - keywords: [client_name, contact_email, pii, client list]
+      reason: "Paralegal role cannot access confidential client PII."
+    - keywords: [partner_rate, trust_balance, amount_billed, invoice]
+      reason: "Paralegal role cannot access partner billing rates or invoice financials."
+  associate:
+    - keywords: [client_name, contact_email, pii, trust_balance]
+      reason: "Associate role cannot access raw client PII or trust balances."
+  partner: []
+
+output_restricted_rules:
+  paralegal:
+    - keywords: [partner_rate, trust_balance, amount_billed, contact_email]
+      reason: "Paralegal output cannot expose partner rates, trust balances, or client contact PII."
+  associate:
+    - keywords: [partner_rate, trust_balance, contact_email]
+      reason: "Associate output cannot expose partner rates, trust balances, or client contact PII."
+  partner: []
+
+sql_templates:
+  matters_overview:
+    title: Matters Overview
+    description: Active legal matters and practice areas (partner_rate restricted to partner).
+    resource: matters
+    from_clause: matters m
+    where_clause: ""
+    order_by: m.opened_on DESC
+    default_limit: 25
+    routing_priority: 10
+    routing_keywords: [matter, matters, case, cases, docket, practice area]
+    columns_by_role:
+      paralegal: [matter_code, title, practice_area, status, opened_on]
+      associate: [matter_id, matter_code, title, practice_area, status, opened_on, budget_cap]
+      partner: [matter_id, matter_code, title, practice_area, status, opened_on, budget_cap, partner_rate]
+    column_expressions:
+      matter_id: m.matter_id
+      matter_code: m.matter_code
+      title: m.title
+      practice_area: m.practice_area
+      status: m.status
+      opened_on: m.opened_on
+      budget_cap: m.budget_cap
+      partner_rate: m.partner_rate
+
+  invoices_overview:
+    title: Matter Invoices
+    description: Legal billing hours and invoice totals.
+    resource: invoices
+    from_clause: invoices inv JOIN matters m ON m.matter_id = inv.matter_id
+    where_clause: ""
+    order_by: inv.billed_date DESC
+    default_limit: 25
+    routing_priority: 20
+    routing_keywords: [invoice, invoices, billing, hours, trust balance]
+    columns_by_role:
+      associate: [matter_code, billed_date, billed_hours]
+      partner: [invoice_id, matter_code, billed_date, billed_hours, amount_billed, trust_balance]
+    column_expressions:
+      invoice_id: inv.invoice_id
+      matter_code: m.matter_code
+      billed_date: inv.billed_date
+      billed_hours: inv.billed_hours
+      amount_billed: inv.amount_billed
+      trust_balance: inv.trust_balance
+
+ingestion_sources:
+  - id: matter_summaries
+    doc_type: matter_summary
+    source_table: matters
+    tables_used:
+      matters: [matter_code, title, practice_area, status, opened_on]
+    from_clause: matters
+    order_by: matter_id ASC
+    select_fields:
+      matter_code: matter_code
+      title: title
+      practice_area: practice_area
+      status: status
+      opened_on: opened_on
+    doc_key_template: "matter:{matter_code}"
+    content_template: >-
+      Matter {matter_code}: {title} ({practice_area}), status={status}, opened {opened_on}.
+    metadata_fields:
+      matter_code: str:matter_code
+      practice_area: str:practice_area

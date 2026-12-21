@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .api import ALL_ROUTERS
+from .domain import get_domain_config
 from .llm import (
     CHAT_MODEL,
     CHAT_TIMEOUT_SECONDS,
@@ -46,6 +47,7 @@ app.add_middleware(
 @app.on_event("startup")
 def _validate_startup_config() -> None:
     get_session_secret()
+    get_domain_config(reload=True)
 
 
 async def _warmup_ollama_models() -> None:

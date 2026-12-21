@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from ...audit.logger import log_audit_event
+from ...domain import get_domain_config
 from ..pdp import evaluate_rag_output
 
 
@@ -121,7 +122,11 @@ def enforce_output_policy(
         return payload
     except Exception as exc:
         reason = f"Output PEP check failed closed ({type(exc).__name__})."
-        audit_role = role_label if role_label in ("intern", "analyst", "manager") else "unknown"
+        try:
+            valid_roles = get_domain_config().roles
+        except Exception:
+            valid_roles = ("intern", "analyst", "manager")
+        audit_role = role_label if role_label in valid_roles else valid_roles[0]
         audit_id = _safe_audit_deny(
             role=audit_role,
             action=action,

@@ -3,9 +3,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from .rag_rules import RAG_DOC_TYPES_BY_ROLE, SCHEMA_RELATIONS_BY_ROLE
-from .roles import ROLE_PROFILES, ROLES, PolicyDecision, validate_role
-from .sql_rules import SQL_ACCESS_RULES
+from .rag_rules import (
+    RAG_DOC_TYPES_BY_ROLE,
+    SCHEMA_RELATIONS_BY_ROLE,
+    _sync_rag_rules_from_config,
+)
+from .roles import ROLE_PROFILES, PolicyDecision, _sync_roles_from_config, validate_role
+from .sql_rules import SQL_ACCESS_RULES, _sync_sql_rules_from_config
 
 CRM_PERMISSIONS: dict[str, dict[str, tuple[str, ...]]] = {
     "rbac_matrix": {"read": ("intern", "analyst", "manager")},
@@ -95,10 +99,13 @@ def evaluate_crm_access(role_input: str, resource: str, action: str) -> PolicyDe
 
 
 def get_role_matrix() -> dict[str, Any]:
+    _sync_roles_from_config()
+    _sync_rag_rules_from_config()
+    _sync_sql_rules_from_config()
     sql_templates = []
     for qid, rule in SQL_ACCESS_RULES.items():
         access_by_role = {}
-        for role in ROLES:
+        for role in ROLE_PROFILES:
             cols = rule["columns_by_role"].get(role) or []
             access_by_role[role] = {
                 "allowed": bool(cols),

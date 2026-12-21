@@ -2,230 +2,54 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Any
 
 from ..crm.repositories import mask_email, mask_text_pii
 from ..db.client import get_connection, rows_to_dicts
+from ..domain import get_domain_config, resolve_domain_config_path
 from ..policy.pdp import evaluate_crm_access
 
-SQL_TEMPLATES: dict[str, dict[str, Any]] = {
-    "public_catalog": {
-        "from_clause": "ecom_products p JOIN ecom_categories c ON c.category_id = p.category_id",
-        "where_clause": "",
-        "order_by": "p.base_price DESC",
-        "default_limit": 36,
-        "column_expressions": {
-            "product_id": "p.product_id",
-            "sku": "p.sku",
-            "product_name": "p.name",
-            "category": "c.name",
-            "brand": "p.brand",
-            "price_tier": "p.price_tier",
-            "base_price": "p.base_price",
-            "unit_cost": "p.unit_cost",
-            "base_margin": "ROUND(p.base_price - p.unit_cost, 2)",
-            "is_active": "p.is_active",
-        },
-    },
-    "promotions_overview": {
-        "from_clause": "ecom_promotions pr",
-        "where_clause": "",
-        "order_by": "pr.starts_at ASC",
-        "default_limit": 20,
-        "column_expressions": {
-            "promo_code": "pr.promo_code",
-            "campaign_name": "pr.campaign_name",
-            "discount_pct": "pr.discount_pct",
-            "starts_at": "pr.starts_at",
-            "ends_at": "pr.ends_at",
-        },
-    },
-    "product_reviews_summary": {
-        "from_clause": (
-            "ecom_product_reviews r JOIN ecom_products p ON p.product_id = r.product_id "
-            "JOIN ecom_customers c ON c.customer_id = r.customer_id"
-        ),
-        "where_clause": "",
-        "order_by": "r.reviewed_at DESC",
-        "default_limit": 25,
-        "column_expressions": {
-            "review_id": "r.review_id",
-            "sku": "p.sku",
-            "product_name": "p.name",
-            "customer_segment": "c.segment",
-            "customer_name": "c.full_name",
-            "rating": "r.rating",
-            "review_title": "r.review_title",
-            "reviewed_date": "substr(r.reviewed_at, 1, 10)",
-            "reviewed_at": "r.reviewed_at",
-        },
-    },
-    "monthly_revenue_trend": {
-        "from_clause": "v_monthly_revenue_trend m",
-        "where_clause": "",
-        "order_by": "m.sales_month ASC",
-        "default_limit": 12,
-        "column_expressions": {
-            "sales_month": "m.sales_month",
-            "total_orders": "m.total_orders",
-            "unique_customers": "m.unique_customers",
-            "net_merchandise_sales": "m.net_merchandise_sales",
-            "gross_billed_amount": "m.gross_billed_amount",
-            "avg_order_value": "m.avg_order_value",
-            "prev_month_sales": "m.prev_month_sales",
-            "mom_growth_pct": "m.mom_growth_pct",
-        },
-    },
-    "monthly_product_sales": {
-        "from_clause": "v_monthly_product_sales mp",
-        "where_clause": "",
-        "order_by": "mp.sales_month DESC, mp.total_revenue DESC",
-        "default_limit": 30,
-        "column_expressions": {
-            "sales_month": "mp.sales_month",
-            "category_name": "mp.category_name",
-            "sku": "mp.sku",
-            "product_name": "mp.product_name",
-            "price_tier": "mp.price_tier",
-            "order_count": "mp.order_count",
-            "units_sold": "mp.units_sold",
-            "min_selling_price": "mp.min_selling_price",
-            "avg_selling_price": "mp.avg_selling_price",
-            "max_selling_price": "mp.max_selling_price",
-            "total_revenue": "mp.total_revenue",
-            "total_gross_profit": "mp.total_gross_profit",
-        },
-    },
-    "sales_summary": {
-        "from_clause": "v_sales_summary vs",
-        "where_clause": "",
-        "order_by": "vs.order_date DESC",
-        "default_limit": 25,
-        "column_expressions": {
-            "order_id": "vs.order_id",
-            "order_number": "vs.order_number",
-            "order_date": "vs.order_date",
-            "sales_month": "vs.sales_month",
-            "sales_channel": "vs.sales_channel",
-            "customer_id": "vs.customer_id",
-            "customer_segment": "vs.customer_segment",
-            "customer_country": "vs.customer_country",
-            "warehouse_code": "vs.warehouse_code",
-            "promo_code": "vs.promo_code",
-            "sku": "vs.sku",
-            "product_name": "vs.product_name",
-            "quantity": "vs.quantity",
-            "unit_price_at_sale": "vs.unit_price_at_sale",
-            "unit_cost_at_sale": "vs.unit_cost_at_sale",
-            "net_item_revenue": "vs.net_item_revenue",
-            "gross_profit": "vs.gross_profit",
-        },
-    },
-    "price_history": {
-        "from_clause": "ecom_price_history ph JOIN ecom_products p ON p.product_id = ph.product_id",
-        "where_clause": "",
-        "order_by": "ph.effective_from DESC, p.sku ASC",
-        "default_limit": 40,
-        "column_expressions": {
-            "sku": "p.sku",
-            "product_name": "p.name",
-            "unit_price": "ph.unit_price",
-            "effective_from": "ph.effective_from",
-            "effective_to": "ph.effective_to",
-            "reason": "ph.reason",
-        },
-    },
-    "inventory_levels": {
-        "from_clause": (
-            "ecom_inventory i JOIN ecom_warehouses w ON w.warehouse_id = i.warehouse_id "
-            "JOIN ecom_products p ON p.product_id = i.product_id"
-        ),
-        "where_clause": "",
-        "order_by": "i.stock_on_hand ASC",
-        "default_limit": 36,
-        "column_expressions": {
-            "warehouse_code": "w.code",
-            "region": "w.region",
-            "sku": "p.sku",
-            "product_name": "p.name",
-            "stock_on_hand": "i.stock_on_hand",
-            "reorder_point": "i.reorder_point",
-        },
-    },
-    "orders_line_items": {
-        "from_clause": (
-            "ecom_order_items oi JOIN ecom_orders o ON o.order_id = oi.order_id "
-            "JOIN ecom_products p ON p.product_id = oi.product_id"
-        ),
-        "where_clause": "",
-        "order_by": "o.order_date DESC, oi.order_item_id DESC",
-        "default_limit": 30,
-        "column_expressions": {
-            "order_id": "o.order_id",
-            "order_number": "o.order_number",
-            "customer_id": "o.customer_id",
-            "order_status": "o.order_status",
-            "sales_channel": "o.sales_channel",
-            "order_date": "o.order_date",
-            "sku": "p.sku",
-            "quantity": "oi.quantity",
-            "unit_price_at_sale": "oi.unit_price_at_sale",
-            "unit_cost_at_sale": "oi.unit_cost_at_sale",
-            "item_discount": "oi.item_discount",
-            "line_total": "oi.line_total",
-        },
-        "role_expression_overrides": {
-            "analyst": {
-                "order_date": "substr(o.order_date, 1, 10)",
-            },
-        },
-    },
-    "customer_pii": {
-        "from_clause": "ecom_customers c",
-        "where_clause": "",
-        "order_by": "c.customer_id ASC",
-        "default_limit": 30,
-        "column_expressions": {
-            "customer_id": "c.customer_id",
-            "full_name": "c.full_name",
-            "email": "c.email",
-            "segment": "c.segment",
-            "city": "c.city",
-            "country": "c.country",
-            "signup_date": "c.signup_date",
-        },
-    },
-    "payment_transactions": {
-        "from_clause": "ecom_payments pay JOIN ecom_orders o ON o.order_id = pay.order_id",
-        "where_clause": "",
-        "order_by": "pay.payment_id DESC",
-        "default_limit": 30,
-        "column_expressions": {
-            "payment_id": "pay.payment_id",
-            "order_number": "o.order_number",
-            "payment_method": "pay.payment_method",
-            "payment_status": "pay.payment_status",
-            "amount_paid": "pay.amount_paid",
-            "paid_at": "pay.paid_at",
-        },
-    },
-    "audit_logs_view": {
-        "from_clause": "audit_logs a",
-        "where_clause": "",
-        "order_by": "a.event_ts DESC, a.audit_id DESC",
-        "default_limit": 50,
-        "column_expressions": {
-            "audit_id": "a.audit_id",
-            "event_ts": "a.event_ts",
-            "actor_role": "a.actor_role",
-            "action": "a.action",
-            "resource": "a.resource",
-            "decision": "a.decision",
-            "reason": "a.reason",
-            "result_count": "a.result_count",
-        },
-    },
-}
+SQL_TEMPLATES: dict[str, dict[str, Any]] = {}
+_ROUTER_PATTERNS: list[tuple[str, re.Pattern[str]]] = []
+_SYNCED_DOMAIN_PATH: Path | None = None
+
+
+def _sync_query_context_from_config(*, force: bool = False) -> None:
+    global _SYNCED_DOMAIN_PATH
+    current_path = resolve_domain_config_path()
+    if not force and _SYNCED_DOMAIN_PATH == current_path and SQL_TEMPLATES:
+        return
+
+    cfg = get_domain_config()
+    SQL_TEMPLATES.clear()
+    router_items: list[tuple[int, str, str, re.Pattern[str]]] = []
+
+    for qid, tmpl in cfg.sql_templates.items():
+        SQL_TEMPLATES[qid] = {
+            "from_clause": tmpl.from_clause,
+            "where_clause": tmpl.where_clause,
+            "order_by": tmpl.order_by,
+            "default_limit": tmpl.default_limit,
+            "column_expressions": dict(tmpl.column_expressions),
+            "role_expression_overrides": {r: dict(ov) for r, ov in tmpl.role_expression_overrides.items()},
+        }
+        if tmpl.routing_pattern:
+            pat = re.compile(tmpl.routing_pattern, re.I)
+            router_items.append((tmpl.routing_priority, qid, qid, pat))
+        else:
+            kw_terms = list(dict.fromkeys([*tmpl.routing_keywords, *cfg.synonyms.get(qid, ())]))
+            if kw_terms:
+                pat = re.compile(r"\b(?:" + "|".join(re.escape(k) for k in kw_terms) + r")\b", re.I)
+                router_items.append((tmpl.routing_priority, qid, qid, pat))
+
+    router_items.sort(key=lambda item: (item[0], item[1]))
+    _ROUTER_PATTERNS.clear()
+    _ROUTER_PATTERNS.extend((qid, pat) for _, _, qid, pat in router_items)
+    _SYNCED_DOMAIN_PATH = current_path
+
+
+_sync_query_context_from_config(force=True)
 
 
 def build_projected_sql(
@@ -236,6 +60,7 @@ def build_projected_sql(
     role: str | None = None,
 ) -> tuple[str, list[str]]:
     """Build projected SELECT SQL solely from the column aliases authorized by the PDP."""
+    _sync_query_context_from_config()
     tmpl = SQL_TEMPLATES[query_id]
     col_map = tmpl["column_expressions"]
     overrides = tmpl.get("role_expression_overrides", {}).get(role or "", {})
@@ -256,31 +81,10 @@ def build_projected_sql(
 
 
 def match_sql_template_for_question(q_lower: str) -> str | None:
-    if re.search(r"monthly revenue|revenue trend|sales trend|mom growth|gross billed|average order|aov|\brevenue\b|\bsales\b", q_lower):
-        return "monthly_revenue_trend"
-    if re.search(r"top product|best selling|units sold|product sales|monthly product", q_lower):
-        return "monthly_product_sales"
-    if re.search(r"promo|promotion|discount|campaign|coupon", q_lower):
-        return "promotions_overview"
-    if re.search(r"inventory|stock|warehouse|reorder", q_lower):
-        return "inventory_levels"
-    if re.search(r"price history|markdown|revision|price change", q_lower):
-        return "price_history"
-    if re.search(r"review|rating|feedback|stars", q_lower):
-        return "product_reviews_summary"
-    if re.search(r"customer|email|pii|buyer|phone|address", q_lower):
-        return "customer_pii"
-    if re.search(r"payment|settlement|upi|wire|card|refund|paid", q_lower):
-        return "payment_transactions"
-    if re.search(r"audit|access log|security log|denied log", q_lower):
-        return "audit_logs_view"
-    if re.search(
-        r"product|catalog|sku|margin|unit cost|price tier|brand|category|espresso|coffee|laptop|audio|headphone|chair|desk|kitchen|electronics",
-        q_lower,
-    ):
-        return "public_catalog"
-    if re.search(r"order|orders|line item|fulfillment|shipment|shipped", q_lower):
-        return "orders_line_items"
+    _sync_query_context_from_config()
+    for query_id, pattern in _ROUTER_PATTERNS:
+        if pattern.search(q_lower):
+            return query_id
     return None
 
 

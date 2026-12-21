@@ -61,6 +61,7 @@ flowchart LR
 
 | Layer / Package | Module | Responsibility | Inputs | Outputs |
 | :--- | :--- | :--- | :--- | :--- |
+| **Domain Config** (`backend/domain/`, `domains/`) | `schema.py`, `loader.py`, `domains/ecommerce.yaml`, `domains/law_firm.example.yaml` | Loads & validates domain config (`DOMAIN_CONFIG`, default `domains/ecommerce.yaml`) driving PDP roles/rules, SQL templates/routing, and table-driven ingestion. | YAML/JSON domain config file + `DOMAIN_CONFIG` env var | Validated `DomainConfig` (or startup `DomainConfigError`) |
 | **API Routers** (`backend/api/`) | `auth.py`, `rbac.py`, `copilot.py`, `dashboard.py`, `deals.py`, `pipelines.py`, `leads.py`, `contacts.py`, `accounts.py`, `activities.py`, `products.py`, `quotes.py`, `attributes.py` | HTTP request parsing, status codes (`401`/`403`/`404`/`400`), session & PEP enforcement, delegating to repositories and pipelines. | FastAPI `Request`, cookies/headers, path/query/JSON body | JSON responses for all 46 routes |
 | **App Bootstrap** | `backend/main.py` | FastAPI app initialization, restricted `FRONTEND_ORIGIN` CORS middleware, startup secret validation (`RBAC_SESSION_SECRET`), and router registration. | Env config (`.env` loaded via `python-dotenv`) | Configured `FastAPI` ASGI `app` |
 | **PDP (Policy Decision Point)** (`backend/policy/pdp/`) | `roles.py` | Canonical role lattice (`intern < analyst < manager`), PIN-safe `ROLE_PROFILES`, backend-only `.env` PIN lookup (`get_demo_pin`), `ALLOW_DEMO_SWITCH`, `RBAC_SESSION_SECRET` validation (`>= 32` bytes). | `role`, environment vars | Validated role, role profile, `PolicyDecision` |
@@ -149,3 +150,8 @@ crm/
 3. **Removed Database Records Keep Old Chunks**: `upsert_rag_chunks` never executes `DELETE FROM rag_chunks`. If source rows are removed from e-commerce tables later, their previously indexed chunks stay in `rag_chunks` (reported under `remove` in `--dry-run`) until cleaned up manually.
 4. **Local Ollama Dependency & Offline Fallback**: If local Ollama (`127.0.0.1:11434`) is unavailable, `vector_search` degrades to lexical token scoring and `enforce_rag_ask` degrades to `synthesize_natural_answer` (both still gated by Input PEP and Output PEP).
 5. **Test Database Isolation**: Automated tests (`backend/tests/*.py`) always clone `database/ecommerce_crm.sqlite` to a temporary directory via `CRM_DB_PATH` so the repository SQLite file is never modified by test runs.
+
+### Planned Roadmap TODOs (Out of Scope for Current Domain-Config Milestone)
+
+- **TODO — Forecasting**: Add declarative time-series forecasting metrics/horizons (using `DomainConfig.metrics` value/time/dimension definitions) without mixing forecasted estimates into audited historical SQL totals.
+- **TODO — Row-Level Security (RLS)**: Add tenant/owner/territory row-filter predicates in `DomainConfig` and enforce them as bound `?` SQL parameters inside `policy/pep/retrieval.py` and CRM repositories (CRM screens/routes still use coarse role permissions today).
