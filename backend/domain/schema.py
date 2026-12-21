@@ -114,6 +114,11 @@ class SqlTemplateConfig:
     routing_keywords: tuple[str, ...]
     routing_pattern: str = ""
     routing_priority: int = 100
+    group_by: str = ""
+    outer_order_by: str = ""
+    time_column: str = ""
+    filter_column: str = ""
+    category_dimension: str = ""
 
 
 @dataclass(frozen=True)
@@ -456,6 +461,16 @@ def parse_domain_config(raw: Any) -> DomainConfig:
         if default_limit <= 0:
             raise DomainConfigError(f"sql_templates.{q_key}.default_limit must be positive.")
 
+        cat_dim = str(q_map.get("category_dimension") or "").strip()
+        if cat_dim and cat_dim not in category_dimensions:
+            raise DomainConfigError(f"Unknown category_dimension '{cat_dim}' in sql_templates.{q_key}.")
+        filter_col = str(q_map.get("filter_column") or "").strip()
+        if filter_col and filter_col not in col_exprs:
+            raise DomainConfigError(f"Unknown filter_column '{filter_col}' in sql_templates.{q_key}.")
+        time_col = str(q_map.get("time_column") or "").strip()
+        if time_col and time_col not in col_exprs:
+            raise DomainConfigError(f"Unknown time_column '{time_col}' in sql_templates.{q_key}.")
+
         sql_templates[q_key] = SqlTemplateConfig(
             query_id=q_key,
             title=_require_non_empty_str(q_map.get("title"), f"sql_templates.{q_key}.title"),
@@ -473,6 +488,11 @@ def parse_domain_config(raw: Any) -> DomainConfig:
             ),
             routing_pattern=routing_pat,
             routing_priority=int(q_map.get("routing_priority", 100)),
+            group_by=str(q_map.get("group_by") or "").strip(),
+            outer_order_by=str(q_map.get("outer_order_by") or "").strip(),
+            time_column=time_col,
+            filter_column=filter_col,
+            category_dimension=cat_dim,
         )
 
     # 10. Ingestion Sources

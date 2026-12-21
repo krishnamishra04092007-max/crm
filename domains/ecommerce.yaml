@@ -459,13 +459,41 @@ crm_output_table_rules:
     columns: [title, account_name, stage, value]
 
 sql_templates:
+  category_sales_summary:
+    title: Monthly Sales by Category
+    description: Monthly unit volume and revenue grouped by product category (public columns only).
+    resource: v_monthly_product_sales
+    from_clause: v_monthly_product_sales mp
+    where_clause: ""
+    group_by: mp.sales_month, mp.category_name
+    order_by: mp.sales_month DESC, total_revenue DESC
+    outer_order_by: sales_month ASC, total_revenue DESC
+    time_column: sales_month
+    filter_column: category_name
+    category_dimension: product_category
+    default_limit: 100
+    routing_priority: 5
+    routing_pattern: 'sales by category|by category|every category|each category|every type|all categories|category breakdown|category sales'
+    routing_keywords: [sales by category, by category, every category, each category, every type, all categories, category breakdown]
+    columns_by_role:
+      intern: [sales_month, category_name, units_sold, total_revenue]
+      analyst: [sales_month, category_name, units_sold, total_revenue]
+      manager: [sales_month, category_name, units_sold, total_revenue]
+    column_expressions:
+      sales_month: mp.sales_month
+      category_name: mp.category_name
+      units_sold: "SUM(mp.units_sold)"
+      total_revenue: "ROUND(SUM(mp.total_revenue), 2)"
+
   monthly_revenue_trend:
     title: Monthly Revenue Trend (9 Months)
     description: Monthly e-commerce sales totals and MoM growth across 2026.
     resource: v_monthly_revenue_trend
     from_clause: v_monthly_revenue_trend m
     where_clause: ""
-    order_by: m.sales_month ASC
+    order_by: m.sales_month DESC
+    outer_order_by: sales_month ASC
+    time_column: sales_month
     default_limit: 12
     routing_priority: 10
     routing_pattern: 'monthly revenue|revenue trend|sales trend|mom growth|gross billed|average order|aov|\brevenue\b|\bsales\b'

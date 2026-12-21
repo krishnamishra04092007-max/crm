@@ -1,0 +1,245 @@
+from __future__ import annotations
+
+import os
+import shutil
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from backend.db import client as db_client
+from backend.llm.chat_client import ask_gemma_llm
+from backend.main import app
+from backend.policy import pdp as policy_pdp
+from backend.policy.pep import session as pep_session
+from backend.query.context import (
+    build_projected_sql_with_params,
+    compute_table_facts,
+    detect_category_intent,
+    match_sql_template_for_question,
+    parse_requested_months,
+)
+
+
+class AnalyticsAccuracyTests(unittest.TestCase):
+    _tmp_dir: tempfile.TemporaryDirectory[str]
+    _tmp_db: Path
+    _orig_crm_db_env: str | None
+    client: TestClient
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._tmp_dir = tempfile.TemporaryDirectory(prefix="crm_analytics_test_")
+        cls._tmp_db = Path(cls._tmp_dir.name) / "test_ecommerce_crm.sqlite"
+        shutil.copy2(db_client.DB_PATH, cls._tmp_db)
+
+        cls._orig_crm_db_env = os.environ.get("CRM_DB_PATH")
+        os.environ["CRM_DB_PATH"] = str(cls._tmp_db)
+        db_client._INITIALIZED_PATH = None
+
+        os.environ.setdefault("RBAC_SESSION_SECRET", "test-only-32-plus-byte-session-secret-key-2026")
+        os.environ["DEMO_PIN_INTERN"] = "TEST-INT-2026"
+        os.environ["DEMO_PIN_ANALYST"] = "TEST-ANL-2026"
+        os.environ["DEMO_PIN_MANAGER"] = "TEST-MGR-2026"
+
+        cls.client = TestClient(app)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        if cls._orig_crm_db_env is None:
+            os.environ.pop("CRM_DB_PATH", None)
+        else:
+            os.environ["CRM_DB_PATH"] = cls._orig_crm_db_env
+        db_client._INITIALIZED_PATH = None
+        cls._tmp_dir.cleanup()
+
+    def setUp(self) -> None:
+        self.client.cookies.clear()
+
+    def _auth_headers(self, role: str) -> dict[str, str]:
+        token, _ = pep_session.create_session_token(role, policy_pdp.DEMO_CREDENTIALS[role]["display_id"])
+        return {"Authorization": f"Bearer {token}"}
+
+    def test_01_latest_n_months_returns_newest_in_ascending_order(self) -> None:
+        self.assertEqual(parse_requested_months("show last 3 months sales"), 3)
+        self.assertEqual(parse_requested_months("revenue last month"), 1)
+        self.assertEqual(parse_requested_months("sales this month"), 1)
+        self.assertIsNone(parse_requested_months("monthly revenue trend"))
+
+        captured_ctx: list[str] = []
+
+        async def capturing_llm(**kwargs):
+            captured_ctx.append(kwargs.get("context_summary", ""))
+            return "Revenue trend summary.", "mocked-llm"
+
+        with patch("backend.query.pipeline.ask_gemma_llm", side_effect=capturing_llm):
+            res = self.client.post(
+                "/api/copilot/ask",
+                headers=self._auth_headers("intern"),
+                json={"question": "Show monthly revenue trend for the last 3 months"},
+            )
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertTrue(body["allowed"])
+        rows = body["table"]["rows"]
+        self.assertEqual(len(rows), 3)
+        months = [r["sales_month"] for r in rows]
+        self.assertEqual(months, ["2026-10-01", "2026-11-01", "2026-12-01"])
+        self.assertEqual(months, sorted(months))
+
+        # Default trend query returns all 9 months (up to 12) and sends all to LLM (not capped at 5)
+        captured_ctx.clear()
+        with patch("backend.query.pipeline.ask_gemma_llm", side_effect=capturing_llm):
+            res_all = self.client.post(
+                "/api/copilot/ask",
+                headers=self._auth_headers("intern"),
+                json={"question": "Show monthly revenue trend"},
+            )
+        self.assertEqual(res_all.status_code, 200)
+        all_rows = res_all.json()["table"]["rows"]
+        self.assertEqual(len(all_rows), 9)
+        self.assertEqual([r["sales_month"] for r in all_rows], sorted(r["sales_month"] for r in all_rows))
+        self.assertIn("2026-12-01", captured_ctx[0])
+        self.assertIn("2026-04-01", captured_ctx[0])
+        self.assertIn("Computed facts", captured_ctx[0])
+
+    def test_02_computed_facts_best_worst_mom_and_partial_month(self) -> None:
+        table = {
+            "query_id": "monthly_revenue_trend",
+            "columns": ["sales_month", "total_orders", "net_merchandise_sales"],
+            "rows": [
+                {"sales_month": "2026-10-01", "total_orders": 200, "net_merchandise_sales": 100000.0},
+                {"sales_month": "2026-11-01", "total_orders": 300, "net_merchandise_sales": 150000.0},
+                {"sales_month": "2026-12-01", "total_orders": 90, "net_merchandise_sales": 50000.0},
+            ],
+        }
+        # When today is in 2026-12, 2026-12 is labeled month to date (partial) and excluded from best/worst
+        facts_partial = compute_table_facts(table, today=date(2026, 12, 21))
+        self.assertIn("month to date (partial)", facts_partial)
+        self.assertIn("best month=2026-11 ($150,000.00)", facts_partial)
+        self.assertIn("worst month=2026-10 ($100,000.00)", facts_partial)
+        self.assertIn("total=$300,000.00", facts_partial)
+        self.assertIn("MoM change (2026-11 -> 2026-12): -$100,000.00 (-66.67%)", facts_partial)
+
+        # When today is in 2027-01, 2026-12 is complete and becomes worst month
+        facts_complete = compute_table_facts(table, today=date(2027, 1, 5))
+        self.assertNotIn("month to date (partial)", facts_complete)
+        self.assertIn("worst month=2026-12 ($50,000.00)", facts_complete)
+
+    def test_03_category_detection_bound_params_unknown_category_and_rbac(self) -> None:
+        # 1. Config-driven category detection (word boundaries, &/and, plurals)
+        status1, cat1, all_cats = detect_category_intent("electronics sales last 3 months")
+        self.assertEqual(status1, "match")
+        self.assertEqual(cat1, "Electronics")
+        self.assertGreaterEqual(len(all_cats), 8)
+
+        status2, cat2, _ = detect_category_intent("home and kitchen sales")
+        self.assertEqual(status2, "match")
+        self.assertEqual(cat2, "Home & Kitchen")
+
+        # 2. "sales by category" routes to category_sales_summary BEFORE generic "sales"
+        self.assertEqual(match_sql_template_for_question("sales by category"), "category_sales_summary")
+        self.assertEqual(match_sql_template_for_question("show sales for each category"), "category_sales_summary")
+
+        # 3. Bound parameter safety: SQL injection string never appears in SQL string
+        malicious_cat = "Electronics'; DROP TABLE rag_chunks;--"
+        sql, cols, params = build_projected_sql_with_params(
+            ["sales_month", "category_name", "units_sold", "total_revenue"],
+            "category_sales_summary",
+            filter_values={"category_name": malicious_cat},
+            months_limit=3,
+        )
+        self.assertNotIn("DROP TABLE", sql)
+        self.assertNotIn("Electronics", sql)
+        self.assertIn("?", sql)
+        self.assertEqual(params, [malicious_cat, 3])
+
+        # 4. Unknown category ("appliances") lists real categories and asks which one
+        async def fake_llm(**kwargs):
+            return "Should not be called for unknown category.", "mocked-llm"
+
+        with patch("backend.query.pipeline.ask_gemma_llm", side_effect=fake_llm):
+            unk_res = self.client.post(
+                "/api/copilot/ask",
+                headers=self._auth_headers("intern"),
+                json={"question": "Show appliances sales"},
+            )
+        self.assertEqual(unk_res.status_code, 200)
+        unk_body = unk_res.json()
+        self.assertTrue(unk_body["allowed"])
+        self.assertIsNone(unk_body["table"])
+        self.assertIn("Electronics", unk_body["answer"])
+        self.assertIn("Home & Kitchen", unk_body["answer"])
+        self.assertIn("Which category", unk_body["answer"])
+
+        # 5. Filtered category query + Output PEP across all 3 roles; no profit/cost columns for any role
+        async def ok_llm(**kwargs):
+            return "Electronics sales totaled $100,000.", "mocked-llm"
+
+        for role in ("intern", "analyst", "manager"):
+            with patch("backend.query.pipeline.ask_gemma_llm", side_effect=ok_llm):
+                cat_res = self.client.post(
+                    "/api/copilot/ask",
+                    headers=self._auth_headers(role),
+                    json={"question": "electronics sales last 3 months"},
+                )
+            self.assertEqual(cat_res.status_code, 200)
+            cat_body = cat_res.json()
+            self.assertTrue(cat_body["allowed"], f"Output PEP should allow category response for {role}")
+            self.assertEqual(cat_body["table"]["query_id"], "category_sales_summary")
+            self.assertEqual(
+                cat_body["table"]["columns"],
+                ["sales_month", "category_name", "units_sold", "total_revenue"],
+            )
+            self.assertEqual(len(cat_body["table"]["rows"]), 3)
+            self.assertTrue(all(r["category_name"] == "Electronics" for r in cat_body["table"]["rows"]))
+
+        # 6. Sales by category returns all 8 categories without profit/cost columns
+        with patch("backend.query.pipeline.ask_gemma_llm", side_effect=ok_llm):
+            by_cat_res = self.client.post(
+                "/api/copilot/ask",
+                headers=self._auth_headers("intern"),
+                json={"question": "sales by category"},
+            )
+        self.assertEqual(by_cat_res.status_code, 200)
+        by_cat_body = by_cat_res.json()
+        self.assertTrue(by_cat_body["allowed"])
+        self.assertEqual(by_cat_body["table"]["query_id"], "category_sales_summary")
+        self.assertGreaterEqual(len({r["category_name"] for r in by_cat_body["table"]["rows"]}), 8)
+
+    def test_04_dollar_sign_escapes_stripped_in_chat_client(self) -> None:
+        class FakeResp:
+            status_code = 200
+
+            @staticmethod
+            def json():
+                return {"message": {"content": r"Total sales were \$174,039.86 in November."}}
+
+        class FakeAsyncClient:
+            def __init__(self, **kwargs):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, tb):
+                return False
+
+            async def post(self, url, json=None):
+                return FakeResp()
+
+        import asyncio
+
+        with patch("backend.llm.chat_client.httpx.AsyncClient", FakeAsyncClient):
+            answer, model = asyncio.run(
+                ask_gemma_llm(role="intern", question="sales?", history=[], context_summary="ok")
+            )
+        self.assertEqual(answer, "Total sales were $174,039.86 in November.")
+        self.assertNotIn(r"\$", answer or "")
+
+
+if __name__ == "__main__":
+    unittest.main()

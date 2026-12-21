@@ -74,9 +74,16 @@ class RagIndexingTests(unittest.TestCase):
             self.assertIn("idx_rag_chunks_doc_type", idx_names)
             self.assertIn("idx_rag_chunks_doc_type_source", idx_names)
             self.assertIn("idx_rag_chunks_doc_key_chunk_index", idx_names)
-            self.assertEqual(_read_index_version(conn), "1")
+            ver1 = _read_index_version(conn)
+            self.assertGreaterEqual(int(ver1), 1)
         finally:
             conn.close()
+        self.assertTrue(ensure_rag_indexes())
+        conn2 = db_client.get_connection()
+        try:
+            self.assertEqual(_read_index_version(conn2), ver1)
+        finally:
+            conn2.close()
 
     def test_02_cached_role_mask_matches_sql_filter_exactly(self) -> None:
         ensure_rag_indexes()

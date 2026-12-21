@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from ..audit.logger import log_audit_event
@@ -12,8 +13,11 @@ from ..policy.pdp import evaluate_crm_access, evaluate_rag_access, evaluate_sql_
 from ..policy.pep.output import enforce_output_policy
 from ..vectorstore.sqlite_store import vector_search
 from .context import (
-    build_projected_sql,
+    build_projected_sql_with_params,
+    compute_table_facts,
+    detect_category_intent,
     match_sql_template_for_question,
+    parse_requested_months,
     query_crm_context_for_question,
     synthesize_natural_answer,
 )
@@ -120,7 +124,65 @@ async def enforce_rag_ask(
     # 2. Selective SQL Template or Live CRM Pipeline Context
     q_lower = question.lower()
     crm_table, crm_summary = query_crm_context_for_question(decision.role, q_lower)
-    auto_query_id = None if crm_table else match_sql_template_for_question(q_lower)
+    requested_months = parse_requested_months(q_lower)
+    cat_status, cat_value, available_categories = (
+        ("none", None, []) if crm_table else detect_category_intent(question)
+    )
+
+    if cat_status == "unknown":
+        clarification = (
+            f'"{cat_value}" is not a category in our catalog. '
+            f"Available categories are: {', '.join(available_categories)}. "
+            "Which category would you like to see?"
+        )
+        audit_id = log_audit_event(
+            role=decision.role,
+            action="rag_ask",
+            resource=decision.resource,
+            decision="ALLOW",
+            reason=f"Unknown category clarification under role '{decision.role}'.",
+            request_detail=detail,
+            result_count=0,
+        )
+        return enforce_output_policy(
+            decision.role,
+            {
+                "allowed": True,
+                "decision": "ALLOW",
+                "audit_id": audit_id,
+                "role": decision.role,
+                "resource": decision.resource,
+                "reason": decision.reason,
+                "answer": clarification,
+                "steps": [
+                    {"label": f"RBAC Policy Check ({decision.role})", "status": "complete", "detail": f"Scope: {', '.join(allowed_docs)}"}
+                ],
+                "table": None,
+                "hits": hits,
+                "allowed_doc_types": allowed_docs,
+                "models": {"embed": embed_backend, "llm": CHAT_MODEL},
+            },
+            operator_id=operator_id,
+            action="rag_ask",
+        )
+
+    filter_values: dict[str, Any] | None = None
+    matched_qid = None if crm_table else match_sql_template_for_question(q_lower)
+    if crm_table:
+        auto_query_id = None
+    elif (
+        cat_status == "match"
+        and cat_value
+        and matched_qid in (None, "category_sales_summary", "monthly_revenue_trend", "monthly_product_sales", "public_catalog")
+        and (
+            matched_qid in (None, "category_sales_summary", "monthly_revenue_trend")
+            or bool(re.search(r"\b(sales|revenue|sold|units|trend|month|months|performance|how much|how many)\b", q_lower))
+        )
+    ):
+        auto_query_id = "category_sales_summary"
+        filter_values = {"category_name": cat_value}
+    else:
+        auto_query_id = matched_qid
 
     table_data = crm_table
     conn = get_connection()
@@ -128,8 +190,15 @@ async def enforce_rag_ask(
         if not table_data and auto_query_id:
             sql_decision = evaluate_sql_access(decision.role, auto_query_id)
             if sql_decision.allowed:
-                sql, columns = build_projected_sql(sql_decision.projected_columns, auto_query_id, 6, role=sql_decision.role)
-                rows = rows_to_dicts(conn.execute(sql).fetchall())
+                sql, columns, sql_params = build_projected_sql_with_params(
+                    sql_decision.projected_columns,
+                    auto_query_id,
+                    limit=None,
+                    role=sql_decision.role,
+                    filter_values=filter_values,
+                    months_limit=requested_months,
+                )
+                rows = rows_to_dicts(conn.execute(sql, sql_params).fetchall())
                 table_data = {
                     "query_id": auto_query_id,
                     "title": auto_query_id.replace("_", " ").title(),
@@ -156,7 +225,10 @@ async def enforce_rag_ask(
     if crm_summary:
         ctx_parts.append(f"CRM Data: {crm_summary}")
     if table_data and table_data.get("rows"):
-        ctx_parts.append(f"SQL Table ({table_data['query_id']}): {json.dumps(table_data['rows'][:5])}")
+        computed_facts = compute_table_facts(table_data)
+        if computed_facts:
+            ctx_parts.append(computed_facts)
+        ctx_parts.append(f"SQL Table ({table_data['query_id']}): {json.dumps(table_data['rows'][:12])}")
     if hits:
         ctx_parts.append(
             "Retrieved Vector Chunks (cosine similarity):\n"

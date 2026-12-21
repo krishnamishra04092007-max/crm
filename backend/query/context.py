@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +30,12 @@ def _sync_query_context_from_config(*, force: bool = False) -> None:
         SQL_TEMPLATES[qid] = {
             "from_clause": tmpl.from_clause,
             "where_clause": tmpl.where_clause,
+            "group_by": tmpl.group_by,
             "order_by": tmpl.order_by,
+            "outer_order_by": tmpl.outer_order_by,
+            "time_column": tmpl.time_column,
+            "filter_column": tmpl.filter_column,
+            "category_dimension": tmpl.category_dimension,
             "default_limit": tmpl.default_limit,
             "column_expressions": dict(tmpl.column_expressions),
             "role_expression_overrides": {r: dict(ov) for r, ov in tmpl.role_expression_overrides.items()},
@@ -52,14 +58,16 @@ def _sync_query_context_from_config(*, force: bool = False) -> None:
 _sync_query_context_from_config(force=True)
 
 
-def build_projected_sql(
+def build_projected_sql_with_params(
     projected_columns: list[str],
     query_id: str,
     limit: int | None = None,
     *,
     role: str | None = None,
-) -> tuple[str, list[str]]:
-    """Build projected SELECT SQL solely from the column aliases authorized by the PDP."""
+    filter_values: dict[str, Any] | None = None,
+    months_limit: int | None = None,
+) -> tuple[str, list[str], list[Any]]:
+    """Build projected SELECT SQL and bound parameters solely from PDP-authorized column aliases."""
     _sync_query_context_from_config()
     tmpl = SQL_TEMPLATES[query_id]
     col_map = tmpl["column_expressions"]
@@ -74,10 +82,274 @@ def build_projected_sql(
         expr = overrides.get(alias, col_map[alias])
         select_parts.append(f"{expr} AS {alias}")
         columns.append(alias)
-    row_limit = max(1, min(int(limit), 200)) if limit else tmpl["default_limit"]
-    where_sql = f" WHERE {tmpl['where_clause']}" if tmpl["where_clause"] else ""
-    sql = f"SELECT {', '.join(select_parts)} FROM {tmpl['from_clause']}{where_sql} ORDER BY {tmpl['order_by']} LIMIT {row_limit}"
+
+    where_parts: list[str] = []
+    params: list[Any] = []
+    if tmpl["where_clause"]:
+        where_parts.append(tmpl["where_clause"])
+    if filter_values:
+        for col_alias, val in filter_values.items():
+            if col_alias not in col_map:
+                raise ValueError(f"Unknown filter column '{col_alias}' for SQL template '{query_id}'.")
+            where_parts.append(f"{col_map[col_alias]} = ?")
+            params.append(val)
+
+    time_col = tmpl.get("time_column") or ""
+    if months_limit and tmpl.get("group_by") and time_col and time_col in col_map:
+        t_expr = col_map[time_col]
+        where_parts.append(
+            f"{t_expr} IN (SELECT DISTINCT {t_expr} FROM {tmpl['from_clause']} ORDER BY {t_expr} DESC LIMIT ?)"
+        )
+        params.append(max(1, min(int(months_limit), 24)))
+        row_limit = max(1, min(int(limit), 200)) if limit else tmpl["default_limit"]
+    else:
+        effective_limit = limit or months_limit
+        row_limit = max(1, min(int(effective_limit), 200)) if effective_limit else tmpl["default_limit"]
+
+    where_sql = f" WHERE {' AND '.join(where_parts)}" if where_parts else ""
+    group_sql = f" GROUP BY {tmpl['group_by']}" if tmpl.get("group_by") else ""
+    inner_sql = (
+        f"SELECT {', '.join(select_parts)} FROM {tmpl['from_clause']}"
+        f"{where_sql}{group_sql} ORDER BY {tmpl['order_by']} LIMIT {row_limit}"
+    )
+    if tmpl.get("outer_order_by"):
+        sql = f"SELECT * FROM ({inner_sql}) ORDER BY {tmpl['outer_order_by']}"
+    else:
+        sql = inner_sql
+    return sql, columns, params
+
+
+def build_projected_sql(
+    projected_columns: list[str],
+    query_id: str,
+    limit: int | None = None,
+    *,
+    role: str | None = None,
+) -> tuple[str, list[str]]:
+    """Build projected SELECT SQL solely from the column aliases authorized by the PDP."""
+    sql, columns, _ = build_projected_sql_with_params(projected_columns, query_id, limit, role=role)
     return sql, columns
+
+
+def parse_requested_months(q_lower: str) -> int | None:
+    if re.search(r"\b(?:this|current|last|past|previous)\s+month\b", q_lower):
+        return 1
+    m = re.search(r"\b(?:last|past|previous|recent)\s+(\d+)\s+months?\b", q_lower)
+    if m:
+        return max(1, min(int(m.group(1)), 24))
+    m2 = re.search(r"\b(\d+)\s+months?\b", q_lower)
+    if m2:
+        return max(1, min(int(m2.group(1)), 24))
+    return None
+
+
+def _fetch_category_values(dim_name: str) -> list[str]:
+    cfg = get_domain_config()
+    dim = cfg.category_dimensions.get(dim_name)
+    if not dim:
+        return []
+    conn = get_connection()
+    try:
+        rows = conn.execute(f"SELECT DISTINCT {dim.column} FROM {dim.table} ORDER BY {dim.column} ASC").fetchall()
+        return [str(r[0]) for r in rows if r and r[0] is not None]
+    finally:
+        conn.close()
+
+
+_NON_CATEGORY_NOUNS: frozenset[str] = frozenset(
+    {
+        "monthly", "total", "overall", "net", "gross", "product", "products", "annual", "yearly",
+        "quarterly", "weekly", "daily", "recent", "last", "this", "current", "previous", "past",
+        "best", "top", "worst", "all", "every", "each", "by", "the", "our", "my", "company",
+        "ecommerce", "store", "catalog", "category", "categories", "type", "types", "segment",
+        "segments", "channel", "channels", "trend", "trends", "summary", "overview", "report",
+        "performance", "growth", "revenue", "sales", "unit", "units", "price", "margin", "profit",
+        "cost", "order", "orders", "item", "items", "month", "months", "year", "years", "quarter",
+        "day", "days", "what", "which", "how", "show", "tell", "list", "give", "compare",
+    }
+)
+
+
+def _match_category_name(q_lower: str, categories: list[str]) -> str | None:
+    for cat in categories:
+        cat_norm = cat.lower()
+        variants = {cat_norm, cat_norm.replace("&", "and"), cat_norm.replace("and", "&")}
+        for v in variants:
+            if re.search(rf"\b{re.escape(v)}\b", q_lower):
+                return cat
+    for cat in categories:
+        tokens = [t for t in re.split(r"[^a-z0-9]+", cat.lower()) if len(t) >= 4 and t != "and"]
+        for tok in tokens:
+            stem = tok[:-1] if tok.endswith("s") and len(tok) >= 5 else tok
+            if re.search(rf"\b{re.escape(stem)}(?:es|s)?\b", q_lower):
+                return cat
+    return None
+
+
+def detect_category_intent(
+    question: str,
+    *,
+    dim_name: str = "product_category",
+) -> tuple[str, str | None, list[str]]:
+    """Detect whether the question targets a known category, an unknown category, or none."""
+    categories = _fetch_category_values(dim_name)
+    if not categories:
+        return "none", None, []
+
+    q_lower = question.lower()
+    matched = _match_category_name(q_lower, categories)
+    if matched:
+        return "match", matched, categories
+
+    # If the question matches another explicit SQL template (excluding generic sales/catalog) or CRM, do not treat as unknown category
+    explicit_qid = match_sql_template_for_question(q_lower)
+    if explicit_qid in {
+        "category_sales_summary",
+        "promotions_overview",
+        "inventory_levels",
+        "price_history",
+        "product_reviews_summary",
+        "customer_pii",
+        "payment_transactions",
+        "audit_logs_view",
+        "orders_line_items",
+    }:
+        return "none", None, categories
+
+    for pat in (
+        r"\b([a-z][a-z0-9-]{2,})\s+(?:sales|revenue|category)\b",
+        r"\b(?:sales|revenue)\s+(?:in|for|of|by)\s+(?:the\s+)?([a-z][a-z0-9-]{2,})\b",
+        r"\bcategory\s+([a-z][a-z0-9-]{2,})\b",
+    ):
+        m = re.search(pat, q_lower)
+        if m:
+            candidate = m.group(1)
+            if candidate not in _NON_CATEGORY_NOUNS and not candidate.isdigit():
+                return "unknown", candidate, categories
+
+    return "none", None, categories
+
+
+def _format_fact_val(col: str, val: float) -> str:
+    sign = "-" if val < 0 else ""
+    abs_val = abs(val)
+    if any(tok in col for tok in ("sales", "revenue", "profit", "amount", "value", "price", "cost", "margin", "billed")):
+        return f"{sign}${abs_val:,.2f}"
+    if float(abs_val).is_integer():
+        return f"{sign}{int(abs_val):,}"
+    return f"{sign}{abs_val:,.2f}"
+
+
+def compute_table_facts(table_data: dict[str, Any] | None, *, today: date | None = None) -> str:
+    """Compute best/worst/latest/MoM/total facts strictly from allowed columns in table_data."""
+    if not table_data or not table_data.get("rows"):
+        return ""
+
+    rows: list[dict[str, Any]] = table_data["rows"]
+    columns: list[str] = list(table_data.get("columns") or [])
+    if not columns:
+        return ""
+
+    cfg = get_domain_config()
+    qid = str(table_data.get("query_id") or "")
+    tmpl = cfg.sql_templates.get(qid)
+    time_col = (tmpl.time_column if tmpl and tmpl.time_column in columns else None) or (
+        "sales_month" if "sales_month" in columns else None
+    )
+
+    numeric_cols = [
+        c
+        for c in columns
+        if not c.endswith("_id")
+        and not c.endswith("_pct")
+        and not c.startswith("prev_")
+        and any(isinstance(r.get(c), (int, float)) and not isinstance(r.get(c), bool) for r in rows)
+    ]
+    if not numeric_cols:
+        return ""
+
+    lines: list[str] = ["Computed facts (use these exact figures; do not recalculate extremes yourself):"]
+    ref_day = today or date.today()
+    current_ym = ref_day.strftime("%Y-%m")
+
+    if time_col:
+        # Aggregate per month so multi-row-per-month tables (e.g. category_sales_summary) summarize cleanly
+        by_month: dict[str, dict[str, float]] = {}
+        for r in rows:
+            m_val = str(r.get(time_col) or "")
+            if not m_val:
+                continue
+            bucket = by_month.setdefault(m_val, {c: 0.0 for c in numeric_cols})
+            counts = by_month[m_val].setdefault("_cnt", 0)  # type: ignore[arg-type]
+            by_month[m_val]["_cnt"] = counts + 1
+            for c in numeric_cols:
+                v = r.get(c)
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    bucket[c] += float(v)
+
+        ordered_months = sorted(by_month.keys())
+        if ordered_months:
+            for m_key in ordered_months:
+                cnt = by_month[m_key].pop("_cnt", 1)
+                if cnt > 1:
+                    for c in numeric_cols:
+                        if c.startswith(("avg_", "min_", "max_")):
+                            by_month[m_key][c] = by_month[m_key][c] / cnt
+
+            latest_month = ordered_months[-1]
+            is_partial = latest_month[:7] == current_ym
+            completed_months = ordered_months[:-1] if (is_partial and len(ordered_months) > 1) else ordered_months
+
+            for c in numeric_cols:
+                is_avg_like = c.startswith(("avg_", "min_", "max_"))
+                total_val = sum(by_month[m][c] for m in ordered_months)
+                latest_val = by_month[latest_month][c]
+                best_m = max(completed_months, key=lambda m: by_month[m][c])
+                worst_m = min(completed_months, key=lambda m: by_month[m][c])
+                latest_label = f"{latest_month[:7]} (month to date (partial))" if is_partial else latest_month[:7]
+
+                mom_str = ""
+                if len(ordered_months) >= 2:
+                    prev_m = ordered_months[-2]
+                    prev_val = by_month[prev_m][c]
+                    diff = latest_val - prev_val
+                    pct = ((diff / prev_val) * 100.0) if prev_val else 0.0
+                    sign = "+" if diff >= 0 else ""
+                    mom_str = f"; MoM change ({prev_m[:7]} -> {latest_month[:7]}): {sign}{_format_fact_val(c, diff)} ({sign}{pct:.2f}%)"
+
+                agg_label = (
+                    f"average={_format_fact_val(c, total_val / len(ordered_months))}"
+                    if is_avg_like
+                    else f"total={_format_fact_val(c, total_val)}"
+                )
+                lines.append(
+                    f"- {c}: {agg_label}; "
+                    f"best month={best_m[:7]} ({_format_fact_val(c, by_month[best_m][c])}); "
+                    f"worst month={worst_m[:7]} ({_format_fact_val(c, by_month[worst_m][c])}); "
+                    f"latest={latest_label} ({_format_fact_val(c, latest_val)}){mom_str}."
+                )
+
+    if "category_name" in columns:
+        cat_totals: dict[str, dict[str, float]] = {}
+        for r in rows:
+            cat = str(r.get("category_name") or "")
+            if not cat:
+                continue
+            cb = cat_totals.setdefault(cat, {c: 0.0 for c in numeric_cols})
+            for c in numeric_cols:
+                v = r.get(c)
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    cb[c] += float(v)
+        if len(cat_totals) > 1:
+            primary = "total_revenue" if "total_revenue" in numeric_cols else numeric_cols[0]
+            ranked_cats = sorted(cat_totals.items(), key=lambda kv: kv[1][primary], reverse=True)
+            cat_summary = "; ".join(
+                f"{cat}: " + ", ".join(f"{c}={_format_fact_val(c, vals[c])}" for c in numeric_cols)
+                for cat, vals in ranked_cats
+            )
+            lines.append(f"- per-category totals: {cat_summary}.")
+
+    return "\n".join(lines) if len(lines) > 1 else ""
 
 
 def match_sql_template_for_question(q_lower: str) -> str | None:

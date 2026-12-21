@@ -39,6 +39,8 @@ async def ask_gemma_llm(
             "Cite concrete SKUs, figures, or deal names when directly relevant, and never invent or leak restricted fields "
             "outside the caller's role. "
             "The user can already see the data table, so do NOT repeat its rows. "
+            "Use the 'Computed facts' block directly when stating best, worst, latest, month-over-month change, or totals—"
+            "do not recalculate extremes yourself. Never use backslashes or markdown escapes (like \\$) in numbers. "
             "Instead give a 2-4 sentence summary: the overall trend, the best and worst "
             "month, and one useful insight.\n\n"
             f"Authorized Context:\n{context_summary or 'No additional database records matched.'}"
@@ -66,7 +68,7 @@ async def ask_gemma_llm(
             if res.status_code != 200:
                 logger.warning("Ollama /api/chat returned HTTP %s: %s", res.status_code, res.text[:300])
                 return None, "fallback"
-            content = (res.json().get("message") or {}).get("content", "").strip()
+            content = (res.json().get("message") or {}).get("content", "").strip().replace("\\$", "$")
             if content:
                 return content, CHAT_MODEL
             logger.warning("Ollama /api/chat returned empty content for model %s", CHAT_MODEL)
