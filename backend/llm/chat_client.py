@@ -37,7 +37,10 @@ async def ask_gemma_llm(
             f'You are Commerce & CRM AI inside an enterprise e-commerce + CRM app. The active user has RBAC role "{role}". '
             "Answer clearly, concisely, and naturally using ONLY the retrieved RBAC-authorized context and SQL rows below. "
             "Cite concrete SKUs, figures, or deal names when directly relevant, and never invent or leak restricted fields "
-            "outside the caller's role.\n\n"
+            "outside the caller's role. "
+            "The user can already see the data table, so do NOT repeat its rows. "
+            "Instead give a 2-4 sentence summary: the overall trend, the best and worst "
+            "month, and one useful insight.\n\n"
             f"Authorized Context:\n{context_summary or 'No additional database records matched.'}"
         )
 
