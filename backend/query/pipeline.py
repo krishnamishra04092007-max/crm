@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import date
 from typing import Any
 
 from ..audit.logger import log_audit_event
 from ..db.client import get_connection, rows_to_dicts
+from ..domain import get_domain_config
 from ..llm.chat_client import CHAT_MODEL, ask_gemma_llm
 from ..llm.embedder import EMBED_MODEL
 from ..policy.pdp import evaluate_crm_access, evaluate_rag_access, evaluate_sql_access
@@ -17,7 +19,7 @@ from .context import (
     compute_table_facts,
     detect_category_intent,
     match_sql_template_for_question,
-    parse_requested_months,
+    parse_month_window,
     query_crm_context_for_question,
     synthesize_natural_answer,
 )
@@ -124,23 +126,31 @@ async def enforce_rag_ask(
     # 2. Selective SQL Template or Live CRM Pipeline Context
     q_lower = question.lower()
     crm_table, crm_summary = query_crm_context_for_question(decision.role, q_lower)
-    requested_months = parse_requested_months(q_lower)
+    requested_months, exclude_partial = parse_month_window(q_lower)
     cat_status, cat_value, available_categories = (
         ("none", None, []) if crm_table else detect_category_intent(question)
     )
 
-    if cat_status == "unknown":
-        clarification = (
-            f'"{cat_value}" is not a category in our catalog. '
-            f"Available categories are: {', '.join(available_categories)}. "
-            "Which category would you like to see?"
-        )
+    if cat_status in ("unknown", "ambiguous"):
+        if cat_status == "ambiguous":
+            clarification = (
+                f"Your question matches multiple categories: {', '.join(available_categories)}. "
+                "Which category would you like to see?"
+            )
+            clarify_reason = f"Ambiguous category clarification under role '{decision.role}'."
+        else:
+            clarification = (
+                f'"{cat_value}" is not a category in our catalog. '
+                f"Available categories are: {', '.join(available_categories)}. "
+                "Which category would you like to see?"
+            )
+            clarify_reason = f"Unknown category clarification under role '{decision.role}'."
         audit_id = log_audit_event(
             role=decision.role,
             action="rag_ask",
             resource=decision.resource,
             decision="ALLOW",
-            reason=f"Unknown category clarification under role '{decision.role}'.",
+            reason=clarify_reason,
             request_detail=detail,
             result_count=0,
         )
@@ -190,15 +200,27 @@ async def enforce_rag_ask(
         if not table_data and auto_query_id:
             sql_decision = evaluate_sql_access(decision.role, auto_query_id)
             if sql_decision.allowed:
+                fetch_months = (requested_months + 1) if (requested_months and exclude_partial) else requested_months
                 sql, columns, sql_params = build_projected_sql_with_params(
                     sql_decision.projected_columns,
                     auto_query_id,
                     limit=None,
                     role=sql_decision.role,
                     filter_values=filter_values,
-                    months_limit=requested_months,
+                    months_limit=fetch_months,
                 )
                 rows = rows_to_dicts(conn.execute(sql, sql_params).fetchall())
+                if requested_months and exclude_partial and rows:
+                    tmpl_cfg = get_domain_config().sql_templates.get(auto_query_id)
+                    time_col = (tmpl_cfg.time_column if tmpl_cfg else "") or (
+                        "sales_month" if "sales_month" in columns else ""
+                    )
+                    if time_col and time_col in columns:
+                        current_ym = date.today().strftime("%Y-%m")
+                        distinct_months = sorted({str(r[time_col]) for r in rows if r.get(time_col)})
+                        complete_months = [m for m in distinct_months if m[:7] != current_ym]
+                        keep_months = set(complete_months[-requested_months:]) if complete_months else set(distinct_months[-requested_months:])
+                        rows = [r for r in rows if str(r.get(time_col) or "") in keep_months]
                 table_data = {
                     "query_id": auto_query_id,
                     "title": auto_query_id.replace("_", " ").title(),

@@ -20,6 +20,7 @@ from backend.query.context import (
     compute_table_facts,
     detect_category_intent,
     match_sql_template_for_question,
+    parse_month_window,
     parse_requested_months,
 )
 
@@ -64,10 +65,11 @@ class AnalyticsAccuracyTests(unittest.TestCase):
         return {"Authorization": f"Bearer {token}"}
 
     def test_01_latest_n_months_returns_newest_in_ascending_order(self) -> None:
+        self.assertEqual(parse_month_window("show last 3 months sales"), (3, True))
+        self.assertEqual(parse_month_window("revenue last month"), (1, True))
+        self.assertEqual(parse_month_window("sales this month"), (1, False))
+        self.assertEqual(parse_month_window("monthly revenue trend"), (None, False))
         self.assertEqual(parse_requested_months("show last 3 months sales"), 3)
-        self.assertEqual(parse_requested_months("revenue last month"), 1)
-        self.assertEqual(parse_requested_months("sales this month"), 1)
-        self.assertIsNone(parse_requested_months("monthly revenue trend"))
 
         captured_ctx: list[str] = []
 
@@ -75,7 +77,15 @@ class AnalyticsAccuracyTests(unittest.TestCase):
             captured_ctx.append(kwargs.get("context_summary", ""))
             return "Revenue trend summary.", "mocked-llm"
 
-        with patch("backend.query.pipeline.ask_gemma_llm", side_effect=capturing_llm):
+        class _Dec21Date(date):
+            @classmethod
+            def today(cls) -> "_Dec21Date":
+                return cls(2026, 12, 21)
+
+        # "last 3 months" excludes partial current month (2026-12-01) and returns 3 complete months in ASC order
+        with patch("backend.query.pipeline.date", _Dec21Date), patch(
+            "backend.query.context.date", _Dec21Date
+        ), patch("backend.query.pipeline.ask_gemma_llm", side_effect=capturing_llm):
             res = self.client.post(
                 "/api/copilot/ask",
                 headers=self._auth_headers("intern"),
@@ -87,8 +97,38 @@ class AnalyticsAccuracyTests(unittest.TestCase):
         rows = body["table"]["rows"]
         self.assertEqual(len(rows), 3)
         months = [r["sales_month"] for r in rows]
-        self.assertEqual(months, ["2026-10-01", "2026-11-01", "2026-12-01"])
+        self.assertEqual(months, ["2026-09-01", "2026-10-01", "2026-11-01"])
         self.assertEqual(months, sorted(months))
+        self.assertNotIn("month to date (partial)", captured_ctx[0])
+
+        # "last month" drops partial 2026-12-01 and returns 2026-11-01 (latest complete month)
+        captured_ctx.clear()
+        with patch("backend.query.pipeline.date", _Dec21Date), patch(
+            "backend.query.context.date", _Dec21Date
+        ), patch("backend.query.pipeline.ask_gemma_llm", side_effect=capturing_llm):
+            res_last = self.client.post(
+                "/api/copilot/ask",
+                headers=self._auth_headers("intern"),
+                json={"question": "What was revenue last month?"},
+            )
+        self.assertEqual(res_last.status_code, 200)
+        last_rows = res_last.json()["table"]["rows"]
+        self.assertEqual([r["sales_month"] for r in last_rows], ["2026-11-01"])
+
+        # "this month" returns current partial month 2026-12-01 labelled month to date (partial)
+        captured_ctx.clear()
+        with patch("backend.query.pipeline.date", _Dec21Date), patch(
+            "backend.query.context.date", _Dec21Date
+        ), patch("backend.query.pipeline.ask_gemma_llm", side_effect=capturing_llm):
+            res_this = self.client.post(
+                "/api/copilot/ask",
+                headers=self._auth_headers("intern"),
+                json={"question": "What is revenue this month?"},
+            )
+        self.assertEqual(res_this.status_code, 200)
+        this_rows = res_this.json()["table"]["rows"]
+        self.assertEqual([r["sales_month"] for r in this_rows], ["2026-12-01"])
+        self.assertIn("month to date (partial)", captured_ctx[0])
 
         # Default trend query returns all 9 months (up to 12) and sends all to LLM (not capped at 5)
         captured_ctx.clear()
@@ -109,11 +149,11 @@ class AnalyticsAccuracyTests(unittest.TestCase):
     def test_02_computed_facts_best_worst_mom_and_partial_month(self) -> None:
         table = {
             "query_id": "monthly_revenue_trend",
-            "columns": ["sales_month", "total_orders", "net_merchandise_sales"],
+            "columns": ["sales_month", "total_orders", "unique_customers", "net_merchandise_sales"],
             "rows": [
-                {"sales_month": "2026-10-01", "total_orders": 200, "net_merchandise_sales": 100000.0},
-                {"sales_month": "2026-11-01", "total_orders": 300, "net_merchandise_sales": 150000.0},
-                {"sales_month": "2026-12-01", "total_orders": 90, "net_merchandise_sales": 50000.0},
+                {"sales_month": "2026-10-01", "total_orders": 200, "unique_customers": 120, "net_merchandise_sales": 100000.0},
+                {"sales_month": "2026-11-01", "total_orders": 300, "unique_customers": 180, "net_merchandise_sales": 150000.0},
+                {"sales_month": "2026-12-01", "total_orders": 90, "unique_customers": 60, "net_merchandise_sales": 50000.0},
             ],
         }
         # When today is in 2026-12, 2026-12 is labeled month to date (partial) and excluded from best/worst
@@ -123,6 +163,12 @@ class AnalyticsAccuracyTests(unittest.TestCase):
         self.assertIn("worst month=2026-10 ($100,000.00)", facts_partial)
         self.assertIn("total=$300,000.00", facts_partial)
         self.assertIn("MoM change (2026-11 -> 2026-12): -$100,000.00 (-66.67%)", facts_partial)
+        # unique_customers must NOT print total= or best/worst; latest and MoM only
+        uc_line = next(line for line in facts_partial.splitlines() if line.startswith("- unique_customers:"))
+        self.assertNotIn("total=", uc_line)
+        self.assertNotIn("best month=", uc_line)
+        self.assertIn("latest=2026-12 (month to date (partial)) (60)", uc_line)
+        self.assertIn("MoM change (2026-11 -> 2026-12): -120 (-66.67%)", uc_line)
 
         # When today is in 2027-01, 2026-12 is complete and becomes worst month
         facts_complete = compute_table_facts(table, today=date(2027, 1, 5))
@@ -130,7 +176,7 @@ class AnalyticsAccuracyTests(unittest.TestCase):
         self.assertIn("worst month=2026-12 ($50,000.00)", facts_complete)
 
     def test_03_category_detection_bound_params_unknown_category_and_rbac(self) -> None:
-        # 1. Config-driven category detection (word boundaries, &/and, plurals)
+        # 1. Config-driven category detection with scoring and tie-breaking
         status1, cat1, all_cats = detect_category_intent("electronics sales last 3 months")
         self.assertEqual(status1, "match")
         self.assertEqual(cat1, "Electronics")
@@ -139,6 +185,39 @@ class AnalyticsAccuracyTests(unittest.TestCase):
         status2, cat2, _ = detect_category_intent("home and kitchen sales")
         self.assertEqual(status2, "match")
         self.assertEqual(cat2, "Home & Kitchen")
+
+        # "smart home sales" -> Smart Home & IoT (score 2 vs 1 for Home & Kitchen)
+        status3, cat3, _ = detect_category_intent("smart home sales")
+        self.assertEqual(status3, "match")
+        self.assertEqual(cat3, "Smart Home & IoT")
+
+        # "iot device sales" -> Smart Home & IoT (3-char "iot" whole-word match; "device" not treated as unknown)
+        status4, cat4, _ = detect_category_intent("iot device sales")
+        self.assertEqual(status4, "match")
+        self.assertEqual(cat4, "Smart Home & IoT")
+
+        # "home sales" -> ambiguous tie between Home & Kitchen and Smart Home & IoT
+        status5, cat5, tied5 = detect_category_intent("home sales")
+        self.assertEqual(status5, "ambiguous")
+        self.assertIsNone(cat5)
+        self.assertEqual(tied5, ["Home & Kitchen", "Smart Home & IoT"])
+
+        async def fake_ambig_llm(**kwargs):
+            return "Should not be called for ambiguous category.", "mocked-llm"
+
+        with patch("backend.query.pipeline.ask_gemma_llm", side_effect=fake_ambig_llm):
+            ambig_res = self.client.post(
+                "/api/copilot/ask",
+                headers=self._auth_headers("intern"),
+                json={"question": "home sales"},
+            )
+        self.assertEqual(ambig_res.status_code, 200)
+        ambig_body = ambig_res.json()
+        self.assertTrue(ambig_body["allowed"])
+        self.assertIsNone(ambig_body["table"])
+        self.assertIn("Home & Kitchen", ambig_body["answer"])
+        self.assertIn("Smart Home & IoT", ambig_body["answer"])
+        self.assertIn("Which category", ambig_body["answer"])
 
         # 2. "sales by category" routes to category_sales_summary BEFORE generic "sales"
         self.assertEqual(match_sql_template_for_question("sales by category"), "category_sales_summary")

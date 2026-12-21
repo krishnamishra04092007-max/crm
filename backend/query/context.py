@@ -131,16 +131,30 @@ def build_projected_sql(
     return sql, columns
 
 
-def parse_requested_months(q_lower: str) -> int | None:
-    if re.search(r"\b(?:this|current|last|past|previous)\s+month\b", q_lower):
-        return 1
-    m = re.search(r"\b(?:last|past|previous|recent)\s+(\d+)\s+months?\b", q_lower)
-    if m:
-        return max(1, min(int(m.group(1)), 24))
+def parse_month_window(q_lower: str) -> tuple[int | None, bool]:
+    """Return (months_count, exclude_partial_current_month)."""
+    has_this = bool(re.search(r"\b(?:this|current)\s+month\b", q_lower))
+    has_compare = bool(re.search(r"\b(?:compare|comparison|vs|versus|against|including|with)\b", q_lower))
+    m_n = re.search(r"\b(?:last|past|previous|recent)\s+(\d+)\s+months?\b", q_lower)
+    if has_this:
+        if has_compare and m_n:
+            return max(1, min(int(m_n.group(1)), 24)) + 1, False
+        if has_compare and re.search(r"\b(?:last|past|previous)\s+month\b", q_lower):
+            return 2, False
+        return 1, False
+    if re.search(r"\b(?:last|past|previous)\s+month\b", q_lower):
+        return 1, True
+    if m_n:
+        return max(1, min(int(m_n.group(1)), 24)), True
     m2 = re.search(r"\b(\d+)\s+months?\b", q_lower)
     if m2:
-        return max(1, min(int(m2.group(1)), 24))
-    return None
+        return max(1, min(int(m2.group(1)), 24)), False
+    return None, False
+
+
+def parse_requested_months(q_lower: str) -> int | None:
+    months, _ = parse_month_window(q_lower)
+    return months
 
 
 def _fetch_category_values(dim_name: str) -> list[str]:
@@ -166,24 +180,52 @@ _NON_CATEGORY_NOUNS: frozenset[str] = frozenset(
         "performance", "growth", "revenue", "sales", "unit", "units", "price", "margin", "profit",
         "cost", "order", "orders", "item", "items", "month", "months", "year", "years", "quarter",
         "day", "days", "what", "which", "how", "show", "tell", "list", "give", "compare",
+        "was", "were", "are", "has", "have", "had", "did", "does", "can", "will", "would",
+        "could", "should", "get", "see", "about", "with", "from", "into", "more", "less",
+        "high", "low", "new", "old", "some", "any", "that", "these", "those", "their", "your",
+        "and", "for", "not", "but", "much", "many",
     }
 )
 
 
-def _match_category_name(q_lower: str, categories: list[str]) -> str | None:
+_CATEGORY_FILLER_WORDS: frozenset[str] = frozenset({"and", "or", "the", "of", "for", "in", "by"})
+
+
+def _score_category_matches(q_lower: str, categories: list[str]) -> list[tuple[str, int]]:
+    scored: list[tuple[str, int]] = []
     for cat in categories:
         cat_norm = cat.lower()
         variants = {cat_norm, cat_norm.replace("&", "and"), cat_norm.replace("and", "&")}
-        for v in variants:
-            if re.search(rf"\b{re.escape(v)}\b", q_lower):
-                return cat
-    for cat in categories:
-        tokens = [t for t in re.split(r"[^a-z0-9]+", cat.lower()) if len(t) >= 4 and t != "and"]
+        if any(re.search(rf"\b{re.escape(v)}\b", q_lower) for v in variants):
+            scored.append((cat, 1000))
+            continue
+
+        tokens = [
+            t
+            for t in re.split(r"[^a-z0-9]+", cat_norm)
+            if len(t) >= 2 and t not in _CATEGORY_FILLER_WORDS
+        ]
+        score = 0
         for tok in tokens:
-            stem = tok[:-1] if tok.endswith("s") and len(tok) >= 5 else tok
-            if re.search(rf"\b{re.escape(stem)}(?:es|s)?\b", q_lower):
-                return cat
-    return None
+            if len(tok) <= 3:
+                if re.search(rf"\b{re.escape(tok)}\b", q_lower):
+                    score += 1
+            else:
+                stem = tok[:-1] if tok.endswith("s") and len(tok) >= 5 else tok
+                if re.search(rf"\b{re.escape(stem)}(?:es|s)?\b", q_lower):
+                    score += 1
+        if score > 0:
+            scored.append((cat, score))
+    return scored
+
+
+def _match_category_name(q_lower: str, categories: list[str]) -> str | None:
+    scored = _score_category_matches(q_lower, categories)
+    if not scored:
+        return None
+    top_score = max(s for _, s in scored)
+    top_cats = [c for c, s in scored if s == top_score]
+    return top_cats[0] if len(top_cats) == 1 else None
 
 
 def detect_category_intent(
@@ -191,15 +233,19 @@ def detect_category_intent(
     *,
     dim_name: str = "product_category",
 ) -> tuple[str, str | None, list[str]]:
-    """Detect whether the question targets a known category, an unknown category, or none."""
+    """Detect whether the question targets a known category, an ambiguous tie, an unknown category, or none."""
     categories = _fetch_category_values(dim_name)
     if not categories:
         return "none", None, []
 
     q_lower = question.lower()
-    matched = _match_category_name(q_lower, categories)
-    if matched:
-        return "match", matched, categories
+    scored = _score_category_matches(q_lower, categories)
+    if scored:
+        top_score = max(s for _, s in scored)
+        top_cats = [c for c, s in scored if s == top_score]
+        if len(top_cats) > 1:
+            return "ambiguous", None, top_cats
+        return "match", top_cats[0], categories
 
     # If the question matches another explicit SQL template (excluding generic sales/catalog) or CRM, do not treat as unknown category
     explicit_qid = match_sql_template_for_question(q_lower)
@@ -301,11 +347,9 @@ def compute_table_facts(table_data: dict[str, Any] | None, *, today: date | None
             completed_months = ordered_months[:-1] if (is_partial and len(ordered_months) > 1) else ordered_months
 
             for c in numeric_cols:
+                is_unique_count = c.startswith("unique_")
                 is_avg_like = c.startswith(("avg_", "min_", "max_"))
-                total_val = sum(by_month[m][c] for m in ordered_months)
                 latest_val = by_month[latest_month][c]
-                best_m = max(completed_months, key=lambda m: by_month[m][c])
-                worst_m = min(completed_months, key=lambda m: by_month[m][c])
                 latest_label = f"{latest_month[:7]} (month to date (partial))" if is_partial else latest_month[:7]
 
                 mom_str = ""
@@ -317,6 +361,15 @@ def compute_table_facts(table_data: dict[str, Any] | None, *, today: date | None
                     sign = "+" if diff >= 0 else ""
                     mom_str = f"; MoM change ({prev_m[:7]} -> {latest_month[:7]}): {sign}{_format_fact_val(c, diff)} ({sign}{pct:.2f}%)"
 
+                if is_unique_count:
+                    lines.append(
+                        f"- {c}: latest={latest_label} ({_format_fact_val(c, latest_val)}){mom_str}."
+                    )
+                    continue
+
+                total_val = sum(by_month[m][c] for m in ordered_months)
+                best_m = max(completed_months, key=lambda m: by_month[m][c])
+                worst_m = min(completed_months, key=lambda m: by_month[m][c])
                 agg_label = (
                     f"average={_format_fact_val(c, total_val / len(ordered_months))}"
                     if is_avg_like
