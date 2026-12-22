@@ -16,6 +16,7 @@ from ..llm.embedder import EMBED_MODEL
 from ..policy.pdp import evaluate_crm_access, evaluate_rag_access, evaluate_sql_access
 from ..policy.pep.output import enforce_output_policy
 from ..vectorstore.sqlite_store import get_rag_index_version, vector_search
+from .blocks import attach_blocks_to_payload
 from .cache import (
     ANSWER_CACHE,
     is_cache_enabled,
@@ -161,7 +162,7 @@ async def enforce_rag_ask(
             request_detail=detail,
             result_count=0,
         )
-        return enforce_output_policy(
+        checked = enforce_output_policy(
             decision.role,
             {
                 "allowed": False,
@@ -180,6 +181,8 @@ async def enforce_rag_ask(
             operator_id=operator_id,
             action="rag_ask",
         )
+        attach_blocks_to_payload(checked)
+        return checked
 
     cache_eligible_input = (
         is_cache_enabled()
@@ -207,12 +210,14 @@ async def enforce_rag_ask(
                 result_count=len(cached_hits) + (len(cached_table["rows"]) if cached_table else 0),
             )
             cached_payload["audit_id"] = audit_id
-            return enforce_output_policy(
+            checked = enforce_output_policy(
                 decision.role,
                 cached_payload,
                 operator_id=operator_id,
                 action="rag_ask",
             )
+            attach_blocks_to_payload(checked)
+            return checked
 
     allowed_docs = list(decision.allowed_doc_types)
     intent = detect_chat_intent(question)
@@ -240,7 +245,7 @@ async def enforce_rag_ask(
             request_detail=detail,
             result_count=0,
         )
-        return enforce_output_policy(
+        checked = enforce_output_policy(
             decision.role,
             {
                 "allowed": True,
@@ -259,6 +264,8 @@ async def enforce_rag_ask(
             operator_id=operator_id,
             action="rag_ask",
         )
+        attach_blocks_to_payload(checked)
+        return checked
 
     # 1. Detect forecast / CRM / category intent before vector retrieval
     q_lower = question.lower()
@@ -306,7 +313,7 @@ async def enforce_rag_ask(
             request_detail=detail,
             result_count=0,
         )
-        return enforce_output_policy(
+        checked = enforce_output_policy(
             decision.role,
             {
                 "allowed": True,
@@ -327,6 +334,8 @@ async def enforce_rag_ask(
             operator_id=operator_id,
             action="rag_ask",
         )
+        attach_blocks_to_payload(checked)
+        return checked
 
     if is_forecast:
         metric = resolve_forecast_metric(
@@ -366,7 +375,7 @@ async def enforce_rag_ask(
                     request_detail=detail,
                     result_count=0,
                 )
-                return enforce_output_policy(
+                checked = enforce_output_policy(
                     decision.role,
                     {
                         "allowed": False,
@@ -387,6 +396,8 @@ async def enforce_rag_ask(
                     operator_id=operator_id,
                     action="rag_ask",
                 )
+                attach_blocks_to_payload(checked)
+                return checked
 
             cfg = get_domain_config()
             tmpl_cfg = cfg.sql_templates[metric.sql_template]
@@ -455,7 +466,7 @@ async def enforce_rag_ask(
                     f"(found {fc['months_used']} complete months; at least 4 are required). "
                     "Showing the available historical data only."
                 )
-                return enforce_output_policy(
+                checked = enforce_output_policy(
                     decision.role,
                     {
                         "allowed": True,
@@ -477,6 +488,8 @@ async def enforce_rag_ask(
                     operator_id=operator_id,
                     action="rag_ask",
                 )
+                attach_blocks_to_payload(checked)
+                return checked
 
             last_complete_ym = str(complete_rows[-1][metric.time_column])[:7]
             pred_months = [advance_month_ym(last_complete_ym, idx + 1) for idx in range(len(fc["forecast"]))]
@@ -602,7 +615,7 @@ async def enforce_rag_ask(
             ]
             if num_step:
                 fc_steps.append(num_step)
-            return enforce_output_policy(
+            checked = enforce_output_policy(
                 decision.role,
                 {
                     "allowed": True,
@@ -622,6 +635,8 @@ async def enforce_rag_ask(
                 operator_id=operator_id,
                 action="rag_ask",
             )
+            attach_blocks_to_payload(checked, forecast=fc)
+            return checked
 
     filter_values: dict[str, Any] | None = None
     matched_qid = None if crm_table else match_sql_template_for_question(q_lower)
@@ -833,7 +848,8 @@ async def enforce_rag_ask(
         operator_id=operator_id,
         action="rag_ask",
     )
-    if cache_key is not None and _should_cache_answer(
+    blocks_ok = attach_blocks_to_payload(checked)
+    if blocks_ok and cache_key is not None and _should_cache_answer(
         question=question,
         history=history,
         is_forecast=False,
@@ -946,6 +962,7 @@ async def enforce_rag_ask_stream(
                     })
                     yield _ndjson_line({"event": "done"})
                     return
+                attach_blocks_to_payload(checked)
                 cached_prov = checked.get("provenance") or build_provenance(cached_table, cached_hits, "skipped")
                 yield _ndjson_line({
                     "event": "meta",
@@ -953,6 +970,7 @@ async def enforce_rag_ask_stream(
                     "sources": _extract_sources(cached_hits),
                     "steps": checked.get("steps", []),
                     "table": cached_table,
+                    "blocks": checked.get("blocks", []),
                     "allowed_doc_types": checked.get("allowed_doc_types", []),
                     "provenance": cached_prov,
                 })
@@ -1296,12 +1314,14 @@ async def enforce_rag_ask_stream(
                         })
                         yield _ndjson_line({"event": "done"})
                         return
+                    attach_blocks_to_payload(meta_check)
                     yield _ndjson_line({
                         "event": "meta",
                         "route": f"forecast:{metric.id}",
                         "sources": [],
                         "steps": pre_steps,
                         "table": table_data,
+                        "blocks": meta_check.get("blocks", []),
                         "allowed_doc_types": allowed_docs,
                     })
                     audit_id = log_audit_event(
@@ -1393,12 +1413,14 @@ async def enforce_rag_ask_stream(
                     yield _ndjson_line({"event": "done"})
                     return
 
+                attach_blocks_to_payload(meta_check, forecast=fc)
                 yield _ndjson_line({
                     "event": "meta",
                     "route": f"forecast:{metric.id}",
                     "sources": [],
                     "steps": pre_steps,
                     "table": table_data,
+                    "blocks": meta_check.get("blocks", []),
                     "allowed_doc_types": allowed_docs,
                     "provenance": build_provenance(table_data, [], "skipped"),
                 })
@@ -1653,6 +1675,7 @@ async def enforce_rag_ask_stream(
             yield _ndjson_line({"event": "done"})
             return
 
+        attach_blocks_to_payload(meta_check)
         route_label = (table_data or {}).get("query_id") or ("rag" if hits else "general")
         yield _ndjson_line({
             "event": "meta",
@@ -1660,6 +1683,7 @@ async def enforce_rag_ask_stream(
             "sources": _extract_sources(hits),
             "steps": pre_steps,
             "table": table_data,
+            "blocks": meta_check.get("blocks", []),
             "allowed_doc_types": allowed_docs,
             "provenance": build_provenance(table_data, hits, "skipped"),
         })
@@ -1776,7 +1800,8 @@ async def enforce_rag_ask_stream(
             operator_id=operator_id,
             action="rag_ask",
         )
-        if cache_key is not None and _should_cache_answer(
+        blocks_ok = attach_blocks_to_payload(checked)
+        if blocks_ok and cache_key is not None and _should_cache_answer(
             question=question,
             history=history,
             is_forecast=False,

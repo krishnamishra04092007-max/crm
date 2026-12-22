@@ -343,15 +343,17 @@ def _format_fact_val(col: str, val: float) -> str:
     return f"{sign}{abs_val:,.2f}"
 
 
-def compute_table_facts(table_data: dict[str, Any] | None, *, today: date | None = None) -> str:
-    """Compute best/worst/latest/MoM/total facts strictly from allowed columns in table_data."""
+def compute_structured_table_facts(
+    table_data: dict[str, Any] | None, *, today: date | None = None
+) -> dict[str, Any] | None:
+    """Compute structured best/worst/latest/MoM/total facts strictly from allowed columns."""
     if not table_data or not table_data.get("rows"):
-        return ""
+        return None
 
     rows: list[dict[str, Any]] = table_data["rows"]
     columns: list[str] = list(table_data.get("columns") or [])
     if not columns:
-        return ""
+        return None
 
     cfg = get_domain_config()
     qid = str(table_data.get("query_id") or "")
@@ -369,14 +371,14 @@ def compute_table_facts(table_data: dict[str, Any] | None, *, today: date | None
         and any(isinstance(r.get(c), (int, float)) and not isinstance(r.get(c), bool) for r in rows)
     ]
     if not numeric_cols:
-        return ""
+        return None
 
-    lines: list[str] = ["Computed facts (use these exact figures; do not recalculate extremes yourself):"]
     ref_day = today or date.today()
+    ordered_months: list[str] = []
+    by_month: dict[str, dict[str, float]] = {}
+    metrics: list[dict[str, Any]] = []
 
     if time_col:
-        # Aggregate per month so multi-row-per-month tables (e.g. category_sales_summary) summarize cleanly
-        by_month: dict[str, dict[str, float]] = {}
         for r in rows:
             m_val = str(r.get(time_col) or "")
             if not m_val:
@@ -408,36 +410,65 @@ def compute_table_facts(table_data: dict[str, Any] | None, *, today: date | None
                 latest_val = by_month[latest_month][c]
                 latest_label = f"{latest_month[:7]} (month to date (partial))" if is_partial else latest_month[:7]
 
-                mom_str = ""
+                prev_month: str | None = None
+                mom_diff: float | None = None
+                mom_pct: float | None = None
                 if len(ordered_months) >= 2:
-                    prev_m = ordered_months[-2]
-                    prev_val = by_month[prev_m][c]
-                    diff = latest_val - prev_val
-                    pct = ((diff / prev_val) * 100.0) if prev_val else 0.0
-                    sign = "+" if diff >= 0 else ""
-                    mom_str = f"; MoM change ({prev_m[:7]} -> {latest_month[:7]}): {sign}{_format_fact_val(c, diff)} ({sign}{pct:.2f}%)"
+                    prev_month = ordered_months[-2]
+                    prev_val = by_month[prev_month][c]
+                    mom_diff = latest_val - prev_val
+                    mom_pct = ((mom_diff / prev_val) * 100.0) if prev_val else 0.0
 
                 if is_unique_count:
-                    lines.append(
-                        f"- {c}: latest={latest_label} ({_format_fact_val(c, latest_val)}){mom_str}."
+                    metrics.append(
+                        {
+                            "column": c,
+                            "is_unique_count": True,
+                            "is_avg_like": is_avg_like,
+                            "is_partial": is_partial,
+                            "latest_month": latest_month,
+                            "latest_label": latest_label,
+                            "latest_val": latest_val,
+                            "prev_month": prev_month,
+                            "mom_diff": mom_diff,
+                            "mom_pct": mom_pct,
+                            "total_val": None,
+                            "avg_val": None,
+                            "best_month": None,
+                            "best_val": None,
+                            "worst_month": None,
+                            "worst_val": None,
+                            "completed_months": completed_months,
+                        }
                     )
                     continue
 
                 total_val = sum(by_month[m][c] for m in ordered_months)
                 best_m = max(completed_months, key=lambda m: by_month[m][c])
                 worst_m = min(completed_months, key=lambda m: by_month[m][c])
-                agg_label = (
-                    f"average={_format_fact_val(c, total_val / len(ordered_months))}"
-                    if is_avg_like
-                    else f"total={_format_fact_val(c, total_val)}"
-                )
-                lines.append(
-                    f"- {c}: {agg_label}; "
-                    f"best month={best_m[:7]} ({_format_fact_val(c, by_month[best_m][c])}); "
-                    f"worst month={worst_m[:7]} ({_format_fact_val(c, by_month[worst_m][c])}); "
-                    f"latest={latest_label} ({_format_fact_val(c, latest_val)}){mom_str}."
+                metrics.append(
+                    {
+                        "column": c,
+                        "is_unique_count": False,
+                        "is_avg_like": is_avg_like,
+                        "is_partial": is_partial,
+                        "latest_month": latest_month,
+                        "latest_label": latest_label,
+                        "latest_val": latest_val,
+                        "prev_month": prev_month,
+                        "mom_diff": mom_diff,
+                        "mom_pct": mom_pct,
+                        "total_val": total_val,
+                        "avg_val": total_val / len(ordered_months),
+                        "best_month": best_m,
+                        "best_val": by_month[best_m][c],
+                        "worst_month": worst_m,
+                        "worst_val": by_month[worst_m][c],
+                        "completed_months": completed_months,
+                    }
                 )
 
+    ranked_cats: list[tuple[str, dict[str, float]]] = []
     if "category_name" in columns:
         cat_totals: dict[str, dict[str, float]] = {}
         for r in rows:
@@ -452,11 +483,62 @@ def compute_table_facts(table_data: dict[str, Any] | None, *, today: date | None
         if len(cat_totals) > 1:
             primary = "total_revenue" if "total_revenue" in numeric_cols else numeric_cols[0]
             ranked_cats = sorted(cat_totals.items(), key=lambda kv: kv[1][primary], reverse=True)
-            cat_summary = "; ".join(
-                f"{cat}: " + ", ".join(f"{c}={_format_fact_val(c, vals[c])}" for c in numeric_cols)
-                for cat, vals in ranked_cats
+
+    return {
+        "query_id": qid,
+        "columns": columns,
+        "time_col": time_col,
+        "numeric_cols": numeric_cols,
+        "ordered_months": ordered_months,
+        "by_month": by_month,
+        "metrics": metrics,
+        "ranked_cats": ranked_cats,
+    }
+
+
+def compute_table_facts(table_data: dict[str, Any] | None, *, today: date | None = None) -> str:
+    """Compute best/worst/latest/MoM/total facts strictly from allowed columns in table_data."""
+    structured = compute_structured_table_facts(table_data, today=today)
+    if not structured:
+        return ""
+
+    numeric_cols: list[str] = structured["numeric_cols"]
+    lines: list[str] = ["Computed facts (use these exact figures; do not recalculate extremes yourself):"]
+
+    for m in structured["metrics"]:
+        c = m["column"]
+        mom_str = ""
+        if m["prev_month"] is not None and m["mom_diff"] is not None and m["mom_pct"] is not None:
+            sign = "+" if m["mom_diff"] >= 0 else ""
+            mom_str = (
+                f"; MoM change ({m['prev_month'][:7]} -> {m['latest_month'][:7]}): "
+                f"{sign}{_format_fact_val(c, m['mom_diff'])} ({sign}{m['mom_pct']:.2f}%)"
             )
-            lines.append(f"- per-category totals: {cat_summary}.")
+
+        if m["is_unique_count"]:
+            lines.append(
+                f"- {c}: latest={m['latest_label']} ({_format_fact_val(c, m['latest_val'])}){mom_str}."
+            )
+            continue
+
+        agg_label = (
+            f"average={_format_fact_val(c, m['avg_val'])}"
+            if m["is_avg_like"]
+            else f"total={_format_fact_val(c, m['total_val'])}"
+        )
+        lines.append(
+            f"- {c}: {agg_label}; "
+            f"best month={m['best_month'][:7]} ({_format_fact_val(c, m['best_val'])}); "
+            f"worst month={m['worst_month'][:7]} ({_format_fact_val(c, m['worst_val'])}); "
+            f"latest={m['latest_label']} ({_format_fact_val(c, m['latest_val'])}){mom_str}."
+        )
+
+    if structured["ranked_cats"]:
+        cat_summary = "; ".join(
+            f"{cat}: " + ", ".join(f"{c}={_format_fact_val(c, vals[c])}" for c in numeric_cols)
+            for cat, vals in structured["ranked_cats"]
+        )
+        lines.append(f"- per-category totals: {cat_summary}.")
 
     return "\n".join(lines) if len(lines) > 1 else ""
 

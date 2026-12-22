@@ -17,6 +17,8 @@ Full-stack B2B CRM, e-commerce operations platform, and RBAC-governed local AI C
 
 ## Setup & Installation
 
+- **Structured Copilot Blocks**: Responses from `POST /api/copilot/ask` and `POST /api/copilot/ask-stream` (`meta` event) include an optional `blocks` array (`metric` cards, Recharts `line_chart` / `bar_chart`, `notice`, and `table`) built deterministically in Python only from Output-PEP-approved `ALLOW` tables (`blocks` is `[]` on denials).
+
 ### 1. Environment Variables (`.env`)
 
 Copy `.env.example` to `.env` in the repository root and configure your local values:

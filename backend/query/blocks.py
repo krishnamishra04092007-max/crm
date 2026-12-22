@@ -1,0 +1,440 @@
+"""Deterministic UI block builder and validator from Output-PEP-checked table_data."""
+from __future__ import annotations
+
+import logging
+import re
+from datetime import date
+from typing import Any
+
+from .context import _format_fact_val, compute_structured_table_facts
+
+logger = logging.getLogger(__name__)
+
+_CURRENCY_TOKENS = ("sales", "revenue", "profit", "amount", "value", "price", "cost", "margin", "billed")
+_PERCENT_TOKENS = ("pct", "percent", "rate", "margin_pct")
+_NUMBER_RE = re.compile(r"[+-]?\$?\s*\d{1,3}(?:,\d{3})*(?:\.\d+)?|[+-]?\$?\s*\d+(?:\.\d+)?")
+
+
+def _infer_y_format(col: str) -> str:
+    low = col.lower()
+    if any(tok in low for tok in _CURRENCY_TOKENS):
+        return "currency"
+    if any(tok in low for tok in _PERCENT_TOKENS):
+        return "percent"
+    return "number"
+
+
+def _human_col_label(col: str) -> str:
+    return col.replace("_", " ").strip().title()
+
+
+def _pick_primary_col(numeric_cols: list[str]) -> str:
+    for preferred in (
+        "net_merchandise_sales",
+        "total_revenue",
+        "total_sales",
+        "total_amount",
+        "total_gross_profit",
+        "units_sold",
+        "total_orders",
+    ):
+        if preferred in numeric_cols:
+            return preferred
+    return numeric_cols[0]
+
+
+def _split_historical_and_forecast_rows(
+    table_data: dict[str, Any],
+    time_col: str | None,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    rows: list[dict[str, Any]] = list(table_data.get("rows") or [])
+    if not time_col:
+        return table_data, []
+    hist_rows: list[dict[str, Any]] = []
+    fc_rows: list[dict[str, Any]] = []
+    for r in rows:
+        t_val = str(r.get(time_col) or "")
+        if t_val.endswith(" (forecast)"):
+            fc_rows.append(r)
+        else:
+            hist_rows.append(r)
+    if not fc_rows:
+        return table_data, []
+    hist_table = {
+        "query_id": table_data.get("query_id"),
+        "title": table_data.get("title"),
+        "columns": list(table_data.get("columns") or []),
+        "rows": hist_rows,
+    }
+    return hist_table, fc_rows
+
+
+def build_blocks(
+    table_data: dict[str, Any] | None,
+    forecast: dict[str, Any] | None = None,
+    *,
+    today: date | None = None,
+) -> list[dict[str, Any]]:
+    """Build structured UI blocks strictly from PDP-projected table_data."""
+    if not isinstance(table_data, dict):
+        return []
+    columns = list(table_data.get("columns") or [])
+    rows = list(table_data.get("rows") or [])
+    if not columns or not rows:
+        return []
+
+    qid = str(table_data.get("query_id") or "")
+    title = str(table_data.get("title") or _human_col_label(qid) or "Results").strip()
+
+    # Determine time column using the same domain config / fallback rule as compute_structured_table_facts
+    raw_structured = compute_structured_table_facts(table_data, today=today)
+    time_col = raw_structured["time_col"] if raw_structured else None
+
+    hist_table, fc_rows = _split_historical_and_forecast_rows(table_data, time_col)
+    structured = compute_structured_table_facts(hist_table, today=today) if hist_table.get("rows") else None
+    if not structured:
+        # Still allow table block for non-numeric tables
+        return [
+            {
+                "type": "table",
+                "columns": columns,
+                "rows": [{c: r.get(c) for c in columns} for r in rows[:50]],
+            }
+        ]
+
+    numeric_cols: list[str] = structured["numeric_cols"]
+    primary_col = _pick_primary_col(numeric_cols)
+    primary_metric = next((m for m in structured["metrics"] if m["column"] == primary_col), None)
+
+    blocks: list[dict[str, Any]] = []
+    notices: list[dict[str, Any]] = []
+
+    # 1. Metric cards (derived from shared compute_structured_table_facts)
+    if primary_metric:
+        col_label = _human_col_label(primary_col)
+        blocks.append(
+            {
+                "type": "metric",
+                "label": f"Latest {col_label}",
+                "value": _format_fact_val(primary_col, primary_metric["latest_val"]),
+                "detail": primary_metric["latest_label"],
+                "tone": "neutral",
+            }
+        )
+        if primary_metric["mom_diff"] is not None and primary_metric["mom_pct"] is not None:
+            diff = primary_metric["mom_diff"]
+            pct = primary_metric["mom_pct"]
+            sign = "+" if diff >= 0 else ""
+            tone = "up" if diff > 0 else ("down" if diff < 0 else "neutral")
+            blocks.append(
+                {
+                    "type": "metric",
+                    "label": "MoM Change",
+                    "value": f"{sign}{pct:.2f}%",
+                    "detail": f"{primary_metric['prev_month'][:7]} -> {primary_metric['latest_month'][:7]} ({sign}{_format_fact_val(primary_col, diff)})",
+                    "tone": tone,
+                }
+            )
+        if not primary_metric["is_unique_count"] and primary_metric["best_month"] is not None:
+            blocks.append(
+                {
+                    "type": "metric",
+                    "label": "Best Month",
+                    "value": _format_fact_val(primary_col, primary_metric["best_val"]),
+                    "detail": primary_metric["best_month"][:7],
+                    "tone": "up",
+                }
+            )
+            agg_label = f"Average {col_label}" if primary_metric["is_avg_like"] else f"Total {col_label}"
+            agg_val = primary_metric["avg_val"] if primary_metric["is_avg_like"] else primary_metric["total_val"]
+            blocks.append(
+                {
+                    "type": "metric",
+                    "label": agg_label,
+                    "value": _format_fact_val(primary_col, agg_val),
+                    "detail": f"{len(structured['ordered_months'])} months",
+                    "tone": "neutral",
+                }
+            )
+
+    # 2. Line chart for time-series tables (>= 3 points, max 24 points; exclude partial month)
+    if time_col and primary_metric:
+        ordered_months: list[str] = structured["ordered_months"]
+        by_month: dict[str, dict[str, float]] = structured["by_month"]
+        is_partial = bool(primary_metric["is_partial"])
+
+        chart_months = ordered_months[:-1] if is_partial else ordered_months
+        if is_partial:
+            partial_ym = ordered_months[-1][:7]
+            notices.append(
+                {
+                    "type": "notice",
+                    "tone": "info",
+                    "text": f"{partial_ym} is a partial month and is excluded from the chart.",
+                }
+            )
+
+        points: list[dict[str, Any]] = [
+            {
+                "x": m[:7],
+                "y": round(float(by_month[m][primary_col]), 2),
+                "forecast": False,
+            }
+            for m in chart_months
+        ]
+        for fr in fc_rows:
+            raw_m = str(fr.get(time_col) or "")
+            label_m = raw_m.replace(" (forecast)", "").strip()[:7]
+            val = fr.get(primary_col)
+            if label_m and isinstance(val, (int, float)) and not isinstance(val, bool):
+                points.append(
+                    {
+                        "x": label_m,
+                        "y": round(float(val), 2),
+                        "forecast": True,
+                    }
+                )
+
+        if len(points) >= 3:
+            blocks.append(
+                {
+                    "type": "line_chart",
+                    "title": title,
+                    "x": time_col,
+                    "series": [{"name": primary_col, "points": points[-24:]}],
+                    "y_format": _infer_y_format(primary_col),
+                }
+            )
+
+    if forecast and not forecast.get("insufficient_data"):
+        notices.append(
+            {
+                "type": "notice",
+                "tone": "info",
+                "text": "Forecast is an estimate based on historical data.",
+            }
+        )
+
+    # 3. Bar chart for categorical + numeric tables (top 10 sorted descending, >= 2 rows)
+    ranked_cats = structured["ranked_cats"]
+    if ranked_cats and len(ranked_cats) >= 2:
+        bar_points = [
+            {"x": cat, "y": round(float(vals[primary_col]), 2)}
+            for cat, vals in ranked_cats[:10]
+        ]
+        blocks.append(
+            {
+                "type": "bar_chart",
+                "title": f"{title} by Category",
+                "x": "category_name",
+                "series": [{"name": primary_col, "points": bar_points}],
+                "y_format": _infer_y_format(primary_col),
+            }
+        )
+    elif not time_col and len(rows) >= 2:
+        cat_col = next(
+            (
+                c
+                for c in columns
+                if not c.endswith("_id")
+                and c not in numeric_cols
+                and any(isinstance(r.get(c), str) and str(r.get(c)).strip() for r in rows)
+            ),
+            None,
+        )
+        if cat_col:
+            agg: dict[str, float] = {}
+            for r in rows:
+                k = str(r.get(cat_col) or "").strip()
+                v = r.get(primary_col)
+                if k and isinstance(v, (int, float)) and not isinstance(v, bool):
+                    agg[k] = agg.get(k, 0.0) + float(v)
+            if len(agg) >= 2:
+                top_items = sorted(agg.items(), key=lambda kv: kv[1], reverse=True)[:10]
+                blocks.append(
+                    {
+                        "type": "bar_chart",
+                        "title": title,
+                        "x": cat_col,
+                        "series": [
+                            {
+                                "name": primary_col,
+                                "points": [{"x": k, "y": round(v, 2)} for k, v in top_items],
+                            }
+                        ],
+                        "y_format": _infer_y_format(primary_col),
+                    }
+                )
+
+    # 4. Notices
+    blocks.extend(notices)
+
+    # 5. Table block (max 50 rows, projected columns only)
+    blocks.append(
+        {
+            "type": "table",
+            "columns": columns,
+            "rows": [{c: r.get(c) for c in columns} for r in rows[:50]],
+        }
+    )
+
+    return blocks
+
+
+def _extract_numeric_tokens(text: str) -> list[float]:
+    vals: list[float] = []
+    for m in _NUMBER_RE.finditer(text or ""):
+        cleaned = m.group(0).replace("$", "").replace(",", "").strip()
+        if not cleaned:
+            continue
+        try:
+            vals.append(float(cleaned))
+        except ValueError:
+            continue
+    return vals
+
+
+def _float_in_set(val: float, allowed: list[float]) -> bool:
+    for a in allowed:
+        if abs(val - a) <= max(0.05, 0.005 * abs(a)):
+            return True
+    return False
+
+
+def validate_blocks(
+    blocks: list[dict[str, Any]],
+    table_data: dict[str, Any] | None,
+    *,
+    today: date | None = None,
+) -> bool:
+    """Validate that every block uses only projected columns and table-derived values."""
+    try:
+        if not blocks:
+            return True
+        if not isinstance(table_data, dict):
+            return False
+        allowed_cols = set(table_data.get("columns") or [])
+        rows = list(table_data.get("rows") or [])
+        if not allowed_cols or not rows:
+            return False
+
+        raw_structured = compute_structured_table_facts(table_data, today=today)
+        time_col = raw_structured["time_col"] if raw_structured else None
+        hist_table, _ = _split_historical_and_forecast_rows(table_data, time_col)
+        structured = compute_structured_table_facts(hist_table, today=today) if hist_table.get("rows") else None
+
+        allowed_nums: list[float] = [float(len(rows))]
+        allowed_labels: set[str] = set()
+
+        for r in rows:
+            if not isinstance(r, dict):
+                continue
+            for k, v in r.items():
+                if k not in allowed_cols:
+                    continue
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    allowed_nums.append(float(v))
+                elif isinstance(v, str) and v.strip():
+                    s = v.strip()
+                    allowed_labels.add(s)
+                    allowed_labels.add(s.replace(" (forecast)", "").strip()[:7])
+                    allowed_labels.add(s[:7])
+
+        if structured:
+            allowed_nums.append(float(len(structured["ordered_months"])))
+            for m_vals in structured["by_month"].values():
+                for v in m_vals.values():
+                    allowed_nums.append(float(v))
+            for m in structured["metrics"]:
+                for key in ("latest_val", "mom_diff", "mom_pct", "total_val", "avg_val", "best_val", "worst_val"):
+                    v = m.get(key)
+                    if isinstance(v, (int, float)):
+                        allowed_nums.append(float(v))
+            for cat, vals in structured["ranked_cats"]:
+                allowed_labels.add(cat)
+                for v in vals.values():
+                    allowed_nums.append(float(v))
+
+        # Also allow aggregated totals for non-time categorical tables
+        for col in allowed_cols:
+            if not col.endswith("_id") and any(isinstance(r.get(col), str) for r in rows):
+                for num_col in allowed_cols:
+                    if any(isinstance(r.get(num_col), (int, float)) and not isinstance(r.get(num_col), bool) for r in rows):
+                        agg: dict[str, float] = {}
+                        for r in rows:
+                            k = str(r.get(col) or "").strip()
+                            v = r.get(num_col)
+                            if k and isinstance(v, (int, float)) and not isinstance(v, bool):
+                                agg[k] = agg.get(k, 0.0) + float(v)
+                        allowed_nums.extend(agg.values())
+
+        allowed_col_labels = {_human_col_label(c).lower() for c in allowed_cols}
+
+        for b in blocks:
+            if not isinstance(b, dict):
+                return False
+            btype = b.get("type")
+            if btype == "table":
+                b_cols = b.get("columns") or []
+                if not set(b_cols).issubset(allowed_cols):
+                    return False
+                if len(b.get("rows") or []) > 50:
+                    return False
+            elif btype in ("line_chart", "bar_chart"):
+                x_col = b.get("x")
+                if x_col not in allowed_cols:
+                    return False
+                for s in b.get("series") or []:
+                    if s.get("name") not in allowed_cols:
+                        return False
+                    for pt in s.get("points") or []:
+                        if str(pt.get("x") or "") not in allowed_labels:
+                            return False
+                        y_val = pt.get("y")
+                        if not isinstance(y_val, (int, float)) or not _float_in_set(float(y_val), allowed_nums):
+                            return False
+            elif btype == "metric":
+                label = str(b.get("label") or "").lower()
+                # Check that any column referenced in label is an allowed column
+                if label.startswith(("latest ", "total ", "average ")):
+                    col_part = label.split(" ", 1)[1]
+                    if col_part not in allowed_col_labels:
+                        return False
+                elif label not in {"mom change", "best month"}:
+                    return False
+                for num in _extract_numeric_tokens(str(b.get("value") or "")):
+                    if not _float_in_set(num, allowed_nums):
+                        return False
+            elif btype == "notice":
+                continue
+            else:
+                return False
+
+        return True
+    except Exception as exc:
+        logger.warning("Block validation failed: %r", exc)
+        return False
+
+
+def attach_blocks_to_payload(
+    payload: dict[str, Any],
+    *,
+    forecast: dict[str, Any] | None = None,
+    today: date | None = None,
+) -> bool:
+    """Attach validated blocks to an Output-PEP-approved ALLOW payload; return False if validation failed."""
+    if not isinstance(payload, dict) or not payload.get("allowed") or payload.get("decision") != "ALLOW":
+        if isinstance(payload, dict):
+            payload["blocks"] = []
+        return True
+    table_data = payload.get("table")
+    if not table_data or not isinstance(table_data, dict) or not table_data.get("rows"):
+        payload["blocks"] = []
+        return True
+    blocks = build_blocks(table_data, forecast=forecast, today=today)
+    if not validate_blocks(blocks, table_data, today=today):
+        logger.warning("Built blocks failed validation for query_id=%r; falling back to empty blocks.", table_data.get("query_id"))
+        payload["blocks"] = []
+        return False
+    payload["blocks"] = blocks
+    return True

@@ -6,25 +6,18 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  Database,
   Plus,
   ShieldAlert,
   Sparkles,
   X,
 } from "lucide-react";
 import { useRbac } from "../../providers/RbacProvider";
+import { BlockRenderer, CopilotBlock, CopilotTable, CopilotTableCard } from "./BlockRenderer";
 
 interface TraceStep {
   label: string;
   status: "complete" | "denied" | "replaced";
   detail: string;
-}
-
-interface CopilotTable {
-  query_id: string;
-  title: string;
-  columns: string[];
-  rows: Record<string, unknown>[];
 }
 
 interface CopilotSource {
@@ -49,6 +42,7 @@ interface CopilotMessage {
   auditId?: number;
   steps?: TraceStep[];
   table?: CopilotTable | null;
+  blocks?: CopilotBlock[];
   sources?: CopilotSource[];
   provenance?: CopilotProvenance;
   allowedDocTypes?: string[];
@@ -81,20 +75,6 @@ function renderFormattedText(text: string): React.ReactNode {
     }
     return <React.Fragment key={idx}>{part}</React.Fragment>;
   });
-}
-
-function formatCellValue(col: string, val: unknown): string {
-  if (val === null || val === undefined) return "—";
-  if (typeof val === "number") {
-    if (/price|sales|revenue|profit|cost|margin|amount|value/i.test(col)) {
-      return `$${val.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
-    }
-    if (/pct|growth/i.test(col)) {
-      return `${val > 0 ? "+" : ""}${val}%`;
-    }
-    return val.toLocaleString("en-US");
-  }
-  return String(val);
 }
 
 export function CopilotPanel({ onClose }: { onClose?: () => void }) {
@@ -159,6 +139,7 @@ export function CopilotPanel({ onClose }: { onClose?: () => void }) {
         auditId: data.audit_id,
         steps: data.steps,
         table: data.table,
+        blocks: data.decision === "DENY" ? [] : data.blocks,
         provenance: data.provenance,
         allowedDocTypes: data.allowed_doc_types,
         writingSummary: false,
@@ -212,6 +193,7 @@ export function CopilotPanel({ onClose }: { onClose?: () => void }) {
             decision: "ALLOW",
             steps: (evt.steps as TraceStep[]) || [],
             table: (evt.table as CopilotTable | null) ?? null,
+            blocks: (evt.blocks as CopilotBlock[]) || [],
             sources: (evt.sources as CopilotSource[]) || [],
             provenance: evt.provenance as CopilotProvenance | undefined,
             allowedDocTypes: (evt.allowed_doc_types as string[]) || [],
@@ -231,6 +213,7 @@ export function CopilotPanel({ onClose }: { onClose?: () => void }) {
               auditId: evt.audit_id as number | undefined,
               steps: (evt.steps as TraceStep[]) || (idx >= 0 ? prev[idx].steps : undefined),
               table: isDeny ? null : idx >= 0 ? prev[idx].table : null,
+              blocks: isDeny ? [] : idx >= 0 ? prev[idx].blocks : [],
               provenance: isDeny
                 ? undefined
                 : (evt.provenance as CopilotProvenance | undefined) ?? (idx >= 0 ? prev[idx].provenance : undefined),
@@ -323,46 +306,19 @@ export function CopilotPanel({ onClose }: { onClose?: () => void }) {
           const isDenied = msg.decision === "DENY";
           return (
             <div key={msg.id} className="space-y-2.5">
-              {/* Inline structured data table card matching screenshot top card */}
-              {msg.table && msg.table.rows.length > 0 && (
-                <div className="bg-slate-50/80 border border-slate-200/80 rounded-xl overflow-hidden">
-                  <div className="px-3 py-2 border-b border-slate-200/70 flex items-center justify-between bg-white">
-                    <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
-                      <Database className="w-3 h-3 text-amber-500" />
-                      {msg.table.title}
-                    </span>
-                    <span className="text-[10px] font-mono text-slate-400">
-                      {msg.table.rows.length} rows
-                    </span>
-                  </div>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-[11px] text-left">
-                      <thead>
-                        <tr className="border-b border-slate-200/70 text-slate-400 bg-slate-50">
-                          {msg.table.columns.slice(0, 4).map((col) => (
-                            <th key={col} className="py-1.5 px-2.5 font-medium whitespace-nowrap">
-                              {col}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 bg-white">
-                        {msg.table.rows.slice(0, 5).map((row, idx) => (
-                          <tr key={idx}>
-                            {msg.table!.columns.slice(0, 4).map((col) => (
-                              <td
-                                key={col}
-                                className="py-1.5 px-2.5 text-slate-800 font-medium whitespace-nowrap"
-                              >
-                                {formatCellValue(col, row[col])}
-                              </td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
+              {/* Structured blocks (charts, metrics, table) or fallback table card */}
+              {!isDenied && msg.blocks && msg.blocks.length > 0 ? (
+                <BlockRenderer blocks={msg.blocks} title={msg.table?.title} />
+              ) : (
+                !isDenied &&
+                msg.table &&
+                msg.table.rows.length > 0 && (
+                  <CopilotTableCard
+                    columns={msg.table.columns}
+                    rows={msg.table.rows}
+                    title={msg.table.title}
+                  />
+                )
               )}
 
               {/* Tool Execution Steps matching screenshot */}
