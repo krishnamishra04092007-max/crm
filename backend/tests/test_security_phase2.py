@@ -625,6 +625,7 @@ class Phase2SecurityTests(unittest.TestCase):
             ("/api/contacts/{contact_id}", ("DELETE",)),
             ("/api/contacts/{contact_id}", ("PATCH",)),
             ("/api/copilot/ask", ("POST",)),
+            ("/api/copilot/ask-stream", ("POST",)),
             ("/api/copilot/sql", ("POST",)),
             ("/api/dashboard", ("GET",)),
             ("/api/deals", ("GET",)),
@@ -668,7 +669,7 @@ class Phase2SecurityTests(unittest.TestCase):
             for r in _iter_routes(app.routes)
             if hasattr(r, "methods") and r.path.startswith("/api/")
         )
-        self.assertEqual(len(actual_routes), 46)
+        self.assertEqual(len(actual_routes), 47)
         self.assertEqual(actual_routes, expected_routes)
 
 

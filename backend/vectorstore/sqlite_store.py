@@ -16,6 +16,7 @@ import numpy as np
 from ..db.client import get_connection, get_db_path, rows_to_dicts
 from ..llm import embedder
 from ..llm.embedder import embed_texts_async, embed_texts_sync
+from ..query.cache import QUESTION_EMBED_CACHE, normalize_question
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +76,15 @@ def _read_index_version(conn: sqlite3.Connection) -> str:
         return str(row["value"]) if row and row["value"] is not None else "0"
     except sqlite3.OperationalError:
         return "0"
+
+
+def get_rag_index_version() -> str:
+    """Return the current rag_meta.index_version from the active database."""
+    conn = get_connection()
+    try:
+        return _read_index_version(conn)
+    finally:
+        conn.close()
 
 
 def _bump_index_version(conn: sqlite3.Connection) -> str:
@@ -877,7 +887,15 @@ async def vector_search(
         has_embeddings = len(cache["matrix"]) > 0
         if has_embeddings:
             try:
-                q_vec = (await embed_texts_async([embedder.format_embed_query(query)]))[0]
+                q_cache_key = (
+                    embedder.EMBED_MODEL,
+                    bool(embedder.EMBED_USE_PREFIXES),
+                    normalize_question(query),
+                )
+                q_vec = QUESTION_EMBED_CACHE.get(q_cache_key)
+                if q_vec is None:
+                    q_vec = (await embed_texts_async([embedder.format_embed_query(query)]))[0]
+                    QUESTION_EMBED_CACHE.set(q_cache_key, q_vec.copy())
                 vec_hits = _vector_rank_only(
                     conn,
                     q_vec,

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Header, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from ..policy.pep import (
     authorize_request,
@@ -10,7 +10,7 @@ from ..policy.pep import (
     enforce_sql_query,
     require_session,
 )
-from ..query.pipeline import enforce_rag_ask
+from ..query.pipeline import enforce_rag_ask, enforce_rag_ask_stream
 
 router = APIRouter(tags=["copilot"])
 
@@ -41,6 +41,35 @@ async def copilot_ask(request: Request, authorization: str | None = Header(defau
         operator_id=session["operator_id"],
         history=history,
     )
+
+
+@router.post("/api/copilot/ask-stream")
+async def copilot_ask_stream(request: Request, authorization: str | None = Header(default=None)):
+    session, err = require_session(request, authorization)
+    if err or not session:
+        return err
+
+    body = await request.json()
+    question = str(body.get("question") or "").strip()
+    if not question:
+        return JSONResponse({"error": "Question is required"}, status_code=400)
+
+    raw_hist = body.get("history")
+    history = []
+    if isinstance(raw_hist, list):
+        for item in raw_hist[-6:]:
+            if isinstance(item, dict) and item.get("sender") in ("user", "assistant") and isinstance(item.get("text"), str):
+                history.append({"sender": item["sender"], "text": item["text"]})
+
+    stream = enforce_rag_ask_stream(
+        role=session["role"],
+        question=question,
+        doc_type=str(body["doc_type"]) if body.get("doc_type") else None,
+        top_k=int(body.get("top_k") or 3),
+        operator_id=session["operator_id"],
+        history=history,
+    )
+    return StreamingResponse(stream, media_type="application/x-ndjson")
 
 
 @router.post("/api/rag/search")

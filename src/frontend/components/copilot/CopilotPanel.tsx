@@ -27,6 +27,12 @@ interface CopilotTable {
   rows: Record<string, unknown>[];
 }
 
+interface CopilotSource {
+  doc_key?: string;
+  doc_type?: string;
+  similarity?: number;
+}
+
 interface CopilotMessage {
   id: string;
   sender: "user" | "assistant";
@@ -35,7 +41,9 @@ interface CopilotMessage {
   auditId?: number;
   steps?: TraceStep[];
   table?: CopilotTable | null;
+  sources?: CopilotSource[];
   allowedDocTypes?: string[];
+  writingSummary?: boolean;
 }
 
 const QUICK_PROMPTS = [
@@ -124,7 +132,10 @@ export function CopilotPanel({ onClose }: { onClose?: () => void }) {
     setInput("");
     setSending(true);
 
-    try {
+    const assistantId = `a-${seq}`;
+    let gotAnswer = false;
+
+    const fallbackToAsk = async () => {
       const res = await fetch("/api/copilot/ask", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -132,7 +143,7 @@ export function CopilotPanel({ onClose }: { onClose?: () => void }) {
       });
       const data = await res.json();
       const assistantMsg: CopilotMessage = {
-        id: `a-${seq}`,
+        id: assistantId,
         sender: "assistant",
         text: data.answer || data.error || "Unable to respond.",
         decision: data.decision,
@@ -140,8 +151,111 @@ export function CopilotPanel({ onClose }: { onClose?: () => void }) {
         steps: data.steps,
         table: data.table,
         allowedDocTypes: data.allowed_doc_types,
+        writingSummary: false,
       };
-      setMessages((prev) => [...prev, assistantMsg]);
+      setMessages((prev) => {
+        const idx = prev.findIndex((m) => m.id === assistantId);
+        if (idx >= 0) {
+          const next = [...prev];
+          next[idx] = assistantMsg;
+          return next;
+        }
+        return [...prev, assistantMsg];
+      });
+    };
+
+    try {
+      const res = await fetch("/api/copilot/ask-stream", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question: q, history: recentHistory }),
+      });
+      if (res.status === 401) {
+        const data = await res.json().catch(() => ({}));
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: assistantId,
+            sender: "assistant",
+            text: data.answer || data.error || data.detail || "Unable to respond.",
+            decision: data.decision,
+          },
+        ]);
+        return;
+      }
+      if (!res.ok || !res.body) {
+        await fallbackToAsk();
+        return;
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      const handleEvent = (evt: Record<string, unknown>) => {
+        const eventName = evt.event;
+        if (eventName === "meta") {
+          const metaMsg: CopilotMessage = {
+            id: assistantId,
+            sender: "assistant",
+            text: "",
+            decision: "ALLOW",
+            steps: (evt.steps as TraceStep[]) || [],
+            table: (evt.table as CopilotTable | null) ?? null,
+            sources: (evt.sources as CopilotSource[]) || [],
+            allowedDocTypes: (evt.allowed_doc_types as string[]) || [],
+            writingSummary: true,
+          };
+          setMessages((prev) => [...prev, metaMsg]);
+          setSending(false);
+        } else if (eventName === "answer") {
+          gotAnswer = true;
+          const isDeny = evt.decision === "DENY";
+          setMessages((prev) => {
+            const idx = prev.findIndex((m) => m.id === assistantId);
+            const updated: CopilotMessage = {
+              ...(idx >= 0 ? prev[idx] : { id: assistantId, sender: "assistant" as const }),
+              text: String(evt.text || ""),
+              decision: (evt.decision as "ALLOW" | "DENY") || "ALLOW",
+              auditId: evt.audit_id as number | undefined,
+              steps: (evt.steps as TraceStep[]) || (idx >= 0 ? prev[idx].steps : undefined),
+              table: isDeny ? null : idx >= 0 ? prev[idx].table : null,
+              writingSummary: false,
+            };
+            if (idx >= 0) {
+              const next = [...prev];
+              next[idx] = updated;
+              return next;
+            }
+            return [...prev, updated];
+          });
+        } else if (eventName === "error") {
+          throw new Error(String(evt.message || "Stream error"));
+        }
+      };
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed) continue;
+          handleEvent(JSON.parse(trimmed));
+        }
+      }
+      if (buffer.trim()) {
+        handleEvent(JSON.parse(buffer.trim()));
+      }
+      if (!gotAnswer) {
+        await fallbackToAsk();
+      }
+    } catch {
+      if (!gotAnswer) {
+        await fallbackToAsk();
+      }
     } finally {
       setSending(false);
     }
@@ -291,7 +405,21 @@ export function CopilotPanel({ onClose }: { onClose?: () => void }) {
                 </div>
               )}
 
-              {/* Grounded Narrative or RBAC Deny Banner */}
+              {/* Sources chips (if any) */}
+              {!isDenied && msg.sources && msg.sources.length > 0 && (
+                <div className="flex flex-wrap gap-1 px-1">
+                  {msg.sources.slice(0, 4).map((s, idx) => (
+                    <span
+                      key={`${msg.id}-src-${idx}`}
+                      className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200/70"
+                    >
+                      {s.doc_key || s.doc_type}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {/* Grounded Narrative, Writing Summary Placeholder, or RBAC Deny Banner */}
               <div
                 className={`text-xs leading-relaxed rounded-xl p-3 ${
                   isDenied
@@ -299,7 +427,14 @@ export function CopilotPanel({ onClose }: { onClose?: () => void }) {
                     : "text-slate-700"
                 }`}
               >
-                <p className="whitespace-pre-line">{renderFormattedText(msg.text)}</p>
+                {msg.writingSummary ? (
+                  <div className="flex items-center gap-2 text-slate-400">
+                    <span className="h-2 w-2 rounded-full bg-amber-400 animate-ping" />
+                    Writing summary...
+                  </div>
+                ) : (
+                  <p className="whitespace-pre-line">{renderFormattedText(msg.text)}</p>
+                )}
                 {msg.auditId && (
                   <div className="mt-1.5 text-[10px] font-mono text-slate-400">
                     PEP Audit #{msg.auditId} · Decision: {msg.decision}

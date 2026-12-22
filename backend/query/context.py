@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 from datetime import date
 from pathlib import Path
@@ -548,6 +549,68 @@ def parse_llm_prediction(text: str) -> float | None:
         except ValueError:
             pass
     return None
+
+
+def strip_prediction_line(text: str) -> str:
+    """Remove the internal 'PREDICTION: <number>' marker from visible forecast text."""
+    if not text:
+        return ""
+    cleaned = re.sub(r"(?im)^\s*PREDICTION\s*:\s*\$?\s*[\d,]+(?:\.\d+)?[^\r\n]*\r?\n?", "", text)
+    cleaned = re.sub(r"(?im)[ \t]*PREDICTION\s*:\s*\$?\s*[\d,]+(?:\.\d+)?[^\r\n]*", "", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+    return cleaned.strip()
+
+
+_COMPLEX_ANALYSIS_RE = re.compile(
+    r"\b(?:analyze|analyse|explain|why|trend|trends|insight|insights|compare|comparing|comparison|summarize|summarise|summary)\b",
+    re.I,
+)
+_SIMPLE_LOOKUP_RE = re.compile(
+    r"^\s*(?:show|list|display|get|give)\b|\b(?:best|top|highest|peak|worst|lowest|bottom|"
+    r"total|sum|overall|how\s+much|how\s+many|latest|mom|month[- ]over[- ]month)\b",
+    re.I,
+)
+
+
+def is_fast_lookup_enabled() -> bool:
+    """Return whether deterministic fast lookup answers are enabled via FAST_LOOKUP_ENABLED."""
+    return os.getenv("FAST_LOOKUP_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"}
+
+
+def is_simple_sql_lookup(question: str, query_id: str | None) -> bool:
+    """Return True when a SQL analytics question is a plain lookup that does not need an LLM."""
+    if not query_id:
+        return False
+    cfg = get_domain_config()
+    tmpl = cfg.sql_templates.get(query_id)
+    if not tmpl or not tmpl.time_column:
+        return False
+    if _COMPLEX_ANALYSIS_RE.search(question):
+        return False
+    return bool(_SIMPLE_LOOKUP_RE.search(question))
+
+
+def build_deterministic_lookup_answer(table_data: dict[str, Any], computed_facts: str) -> str:
+    """Format a deterministic answer directly from computed SQL analytics facts."""
+    title = str(table_data.get("title") or table_data.get("query_id") or "Analytics").strip()
+    row_count = len(table_data.get("rows") or [])
+    fact_lines = [
+        line.strip()
+        for line in computed_facts.splitlines()
+        if line.strip().startswith("- ")
+    ]
+    if not fact_lines:
+        return f"Here are the {row_count} matching records for {title}."
+    formatted: list[str] = []
+    for line in fact_lines:
+        body = line[2:]
+        if ":" in body:
+            metric_key, rest = body.split(":", 1)
+            label = metric_key.strip().replace("_", " ")
+            formatted.append(f"- **{label}**: {rest.strip()}")
+        else:
+            formatted.append(f"- {body}")
+    return f"Here is the {title} summary ({row_count} rows):\n" + "\n".join(formatted)
 
 
 def _usd(val: float) -> str:

@@ -1,6 +1,7 @@
 """Loads and caches the active domain configuration from DOMAIN_CONFIG (YAML or JSON)."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,7 @@ load_dotenv(ROOT_DIR / ".env", override=False)
 DEFAULT_DOMAIN_CONFIG = "domains/ecommerce.yaml"
 
 _CACHE: dict[Path, DomainConfig] = {}
+_HASH_CACHE: dict[Path, str] = {}
 
 
 def resolve_domain_config_path(config_path: str | Path | None = None) -> Path:
@@ -54,6 +56,7 @@ def load_domain_config(config_path: str | Path | None = None, *, reload: bool = 
 
     config = parse_domain_config(parsed)
     _CACHE[path] = config
+    _HASH_CACHE[path] = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
     return config
 
 
@@ -62,5 +65,14 @@ def get_domain_config(*, reload: bool = False) -> DomainConfig:
     return load_domain_config(None, reload=reload)
 
 
+def get_domain_config_hash() -> str:
+    """Return the SHA-256 hex digest of the currently loaded domain config file."""
+    path = resolve_domain_config_path()
+    if path not in _HASH_CACHE:
+        load_domain_config(path, reload=False)
+    return _HASH_CACHE.get(path, "")
+
+
 def clear_domain_config_cache() -> None:
     _CACHE.clear()
+    _HASH_CACHE.clear()

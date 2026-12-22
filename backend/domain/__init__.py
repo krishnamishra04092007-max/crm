@@ -3,6 +3,7 @@ from .loader import (
     DEFAULT_DOMAIN_CONFIG,
     clear_domain_config_cache,
     get_domain_config,
+    get_domain_config_hash,
     load_domain_config,
     resolve_domain_config_path,
 )
@@ -46,6 +47,7 @@ __all__ = [
     "TopicRuleConfig",
     "clear_domain_config_cache",
     "get_domain_config",
+    "get_domain_config_hash",
     "load_domain_config",
     "parse_domain_config",
     "resolve_domain_config_path",

@@ -41,6 +41,8 @@ Required and optional variables loaded by `python-dotenv`:
 | `CHAT_MODEL` | Chat synthesis model name | Defaults to `gemma4:e4b`. |
 | `CHAT_TIMEOUT_SECONDS` | Ollama `/api/chat` request timeout (seconds) | Defaults to `90`. |
 | `CHAT_MAX_TOKENS` | Max generated tokens (`num_predict`) per reply | Defaults to `150`. |
+| `FAST_LOOKUP_ENABLED` | Deterministic template answers for plain SQL analytics lookups | Defaults to `true`. |
+| `CACHE_ENABLED` | In-memory question-embedding and role-safe answer TTL caches | Defaults to `true`. |
 
 ### 2. Python Backend Virtual Environment
 
