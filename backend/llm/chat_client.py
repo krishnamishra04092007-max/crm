@@ -22,6 +22,7 @@ async def ask_gemma_llm(
     history: list[dict[str, str]],
     context_summary: str | None = None,
     conversational_only: bool = False,
+    task: str | None = None,
 ) -> tuple[str | None, str]:
     """Query Ollama chat completion API cleanly bypassing localhost proxies."""
     trust_env = trust_env_for_ollama(OLLAMA_URL)
@@ -31,6 +32,19 @@ async def ask_gemma_llm(
             f'You are Commerce & CRM AI powered by {CHAT_MODEL} inside a company CRM + E-Commerce workspace. '
             f'The user has active RBAC role "{role}". Reply naturally, warmly, and concisely in 1-3 short sentences '
             "like a helpful teammate. Do NOT dump tables, SKUs, or statistics unless the user asks for them."
+        )
+    elif task == "forecast":
+        system_content = (
+            f'You are an analytics forecasting assistant. The active user has RBAC role "{role}". '
+            "Analyze the history (trend, best and worst month, volatility) using ONLY the Computed facts and history "
+            "below, then give YOUR OWN predicted value and low-high range for the target month(s). "
+            "Say how your prediction differs from the calculated baseline and why. "
+            "Do not invent numbers outside the provided context, keep your response under 8 sentences, "
+            "and never use backslashes or markdown escapes (like \\$) in numbers. "
+            'End your analysis with: "Estimate based on N months of data; treat as indicative, not a guarantee." '
+            "(using the exact complete-month count N from the context), followed on the final line by: "
+            "PREDICTION: <number>\n\n"
+            f"Authorized Forecast Context:\n{context_summary or 'No forecast data available.'}"
         )
     else:
         system_content = (

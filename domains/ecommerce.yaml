@@ -404,6 +404,38 @@ category_dimensions:
     column: price_tier
     description: Product pricing tier dimension
 
+forecast_metrics:
+  revenue:
+    label: Net Merchandise Sales
+    sql_template: monthly_revenue_trend
+    value_column: net_merchandise_sales
+    time_column: sales_month
+    aliases: [revenue, sales, net sales, net merchandise sales, monthly revenue]
+    allowed_roles: [intern, analyst, manager]
+  orders:
+    label: Total Orders
+    sql_template: monthly_revenue_trend
+    value_column: total_orders
+    time_column: sales_month
+    aliases: [orders, order count, total orders, order volume]
+    allowed_roles: [intern, analyst, manager]
+  category_revenue:
+    label: Category Revenue
+    sql_template: category_sales_summary
+    value_column: total_revenue
+    time_column: sales_month
+    filter_dimension: product_category
+    aliases: [category revenue, category sales, revenue, sales]
+    allowed_roles: [intern, analyst, manager]
+  category_units:
+    label: Category Units Sold
+    sql_template: category_sales_summary
+    value_column: units_sold
+    time_column: sales_month
+    filter_dimension: product_category
+    aliases: [units, units sold, volume, quantity]
+    allowed_roles: [intern, analyst, manager]
+
 synonyms:
   monthly_revenue_trend: [aov, average order, gross billed, mom growth, monthly revenue, revenue trend, sales trend]
   public_catalog: [sku, catalog, product, margin, unit cost, price tier]

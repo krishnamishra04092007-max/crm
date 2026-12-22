@@ -18,11 +18,16 @@ from .context import (
     build_projected_sql_with_params,
     compute_table_facts,
     detect_category_intent,
+    detect_forecast_intent,
+    format_metric_value,
     match_sql_template_for_question,
+    parse_llm_prediction,
     parse_month_window,
     query_crm_context_for_question,
+    resolve_forecast_metric,
     synthesize_natural_answer,
 )
+from .forecast import advance_month_ym, forecast_next_months, is_newest_month_partial
 from .intent import build_conversational_reply, detect_chat_intent
 
 
@@ -114,18 +119,24 @@ async def enforce_rag_ask(
             action="rag_ask",
         )
 
-    # 1. Semantic Vector Retrieval using `nomic-embed-text:latest` scoped strictly to RBAC doc_types
-    hits, embed_backend = await vector_search(
-        question,
-        top_k=max(1, min(int(top_k or 3), 5)),
-        doc_type=doc_type,
-        allowed_doc_types=allowed_docs,
-        allowed_schema_relations=list(decision.allowed_schema_relations),
-    )
-
-    # 2. Selective SQL Template or Live CRM Pipeline Context
+    # 1. Detect forecast / CRM / category intent before vector retrieval
     q_lower = question.lower()
     crm_table, crm_summary = query_crm_context_for_question(decision.role, q_lower)
+    is_forecast, horizon = (False, 1) if crm_table else detect_forecast_intent(q_lower)
+
+    if is_forecast:
+        hits = []
+        embed_backend = "skipped"
+    else:
+        hits, embed_backend = await vector_search(
+            question,
+            top_k=max(1, min(int(top_k or 3), 5)),
+            doc_type=doc_type,
+            allowed_doc_types=allowed_docs,
+            allowed_schema_relations=list(decision.allowed_schema_relations),
+        )
+
+    # 2. Selective SQL Template or Live CRM Pipeline Context
     requested_months, exclude_partial = parse_month_window(q_lower)
     cat_status, cat_value, available_categories = (
         ("none", None, []) if crm_table else detect_category_intent(question)
@@ -176,6 +187,281 @@ async def enforce_rag_ask(
             action="rag_ask",
         )
 
+    if is_forecast:
+        metric = resolve_forecast_metric(
+            q_lower,
+            has_category=(cat_status == "match" and bool(cat_value)),
+        )
+        if metric is not None:
+            sql_decision = evaluate_sql_access(decision.role, metric.sql_template)
+            metric_role_ok = (not metric.allowed_roles) or (decision.role in metric.allowed_roles)
+            cols_ok = (
+                sql_decision.allowed
+                and metric_role_ok
+                and metric.value_column in sql_decision.projected_columns
+                and metric.time_column in sql_decision.projected_columns
+            )
+            if not cols_ok:
+                deny_reason = (
+                    sql_decision.reason
+                    if not sql_decision.allowed
+                    else f"Role '{decision.role}' is denied forecast access to '{metric.value_column}' ({metric.id})."
+                )
+                log_audit_event(
+                    role=decision.role,
+                    action="sql_query",
+                    resource=sql_decision.resource,
+                    decision="DENY",
+                    reason=deny_reason,
+                    request_detail=detail,
+                    result_count=0,
+                )
+                audit_id = log_audit_event(
+                    role=decision.role,
+                    action="forecast",
+                    resource=f"forecast:{metric.id}",
+                    decision="DENY",
+                    reason=deny_reason,
+                    request_detail=detail,
+                    result_count=0,
+                )
+                return enforce_output_policy(
+                    decision.role,
+                    {
+                        "allowed": False,
+                        "decision": "DENY",
+                        "audit_id": audit_id,
+                        "role": decision.role,
+                        "resource": f"forecast:{metric.id}",
+                        "reason": deny_reason,
+                        "answer": f"ACCESS DENIED [{decision.role.upper()}]: {deny_reason}",
+                        "steps": [
+                            {"label": f"RBAC Forecast Check ({decision.role})", "status": "denied", "detail": deny_reason}
+                        ],
+                        "table": None,
+                        "hits": [],
+                        "allowed_doc_types": allowed_docs,
+                        "models": {"embed": embed_backend, "llm": CHAT_MODEL},
+                    },
+                    operator_id=operator_id,
+                    action="rag_ask",
+                )
+
+            cfg = get_domain_config()
+            tmpl_cfg = cfg.sql_templates[metric.sql_template]
+            fc_filter_values: dict[str, Any] | None = None
+            if cat_status == "match" and cat_value and metric.filter_dimension:
+                filter_col = tmpl_cfg.filter_column or cfg.category_dimensions[metric.filter_dimension].column
+                fc_filter_values = {filter_col: cat_value}
+
+            conn = get_connection()
+            try:
+                sql, columns, sql_params = build_projected_sql_with_params(
+                    sql_decision.projected_columns,
+                    metric.sql_template,
+                    limit=None,
+                    role=sql_decision.role,
+                    filter_values=fc_filter_values,
+                    months_limit=13,
+                )
+                raw_rows = rows_to_dicts(conn.execute(sql, sql_params).fetchall())
+            finally:
+                conn.close()
+
+            raw_rows.sort(key=lambda r: str(r.get(metric.time_column) or ""))
+            series = [
+                (str(r.get(metric.time_column) or ""), float(r.get(metric.value_column) or 0.0))
+                for r in raw_rows
+                if r.get(metric.time_column)
+            ]
+            has_partial = is_newest_month_partial(series, today=date.today())
+            partial_row = raw_rows[-1] if (has_partial and raw_rows) else None
+            complete_rows = (raw_rows[:-1] if has_partial else raw_rows)[-12:]
+
+            log_audit_event(
+                role=decision.role,
+                action="sql_query",
+                resource=sql_decision.resource,
+                decision="ALLOW",
+                reason=sql_decision.reason,
+                request_detail=detail,
+                result_count=len(complete_rows),
+            )
+
+            fc = forecast_next_months(
+                [float(r.get(metric.value_column) or 0.0) for r in complete_rows],
+                horizon=horizon,
+            )
+
+            if fc.get("insufficient_data"):
+                table_data = {
+                    "query_id": metric.sql_template,
+                    "title": f"{metric.label} History",
+                    "columns": columns,
+                    "rows": list(complete_rows),
+                }
+                audit_id = log_audit_event(
+                    role=decision.role,
+                    action="forecast",
+                    resource=f"forecast:{metric.id}",
+                    decision="ALLOW",
+                    reason=f"Insufficient complete months ({fc['months_used']}) for forecast.",
+                    request_detail=detail,
+                    result_count=len(complete_rows),
+                )
+                ans = (
+                    f"Not enough complete monthly history to forecast {metric.label} "
+                    f"(found {fc['months_used']} complete months; at least 4 are required). "
+                    "Showing the available historical data only."
+                )
+                return enforce_output_policy(
+                    decision.role,
+                    {
+                        "allowed": True,
+                        "decision": "ALLOW",
+                        "audit_id": audit_id,
+                        "role": decision.role,
+                        "resource": decision.resource,
+                        "reason": decision.reason,
+                        "answer": ans,
+                        "steps": [
+                            {"label": f"RBAC Policy Check ({decision.role})", "status": "complete", "detail": f"Scope: {', '.join(allowed_docs)}"},
+                            {"label": f"load_{metric.sql_template}", "status": "complete", "detail": f"{len(columns)} projected columns"},
+                        ],
+                        "table": table_data,
+                        "hits": [],
+                        "allowed_doc_types": allowed_docs,
+                        "models": {"embed": embed_backend, "llm": CHAT_MODEL},
+                    },
+                    operator_id=operator_id,
+                    action="rag_ask",
+                )
+
+            last_complete_ym = str(complete_rows[-1][metric.time_column])[:7]
+            pred_months = [advance_month_ym(last_complete_ym, idx + 1) for idx in range(len(fc["forecast"]))]
+            table_rows = list(complete_rows)
+            for idx, pm in enumerate(pred_months):
+                f_row: dict[str, Any] = {col: None for col in columns}
+                f_row[metric.time_column] = f"{pm} (forecast)"
+                f_row[metric.value_column] = fc["forecast"][idx]
+                table_rows.append(f_row)
+
+            table_data = {
+                "query_id": metric.sql_template,
+                "title": f"{metric.label} Forecast",
+                "columns": columns,
+                "rows": table_rows,
+            }
+
+            computed_facts = compute_table_facts(
+                {"query_id": metric.sql_template, "columns": columns, "rows": list(complete_rows)}
+            )
+            baseline_lines = [
+                f"- {pred_months[i]}: {format_metric_value(metric.value_column, fc['forecast'][i])} "
+                f"(range {format_metric_value(metric.value_column, fc['low'][i])} to "
+                f"{format_metric_value(metric.value_column, fc['high'][i])})"
+                for i in range(len(pred_months))
+            ]
+            partial_note = ""
+            if partial_row is not None:
+                p_ym = str(partial_row[metric.time_column])[:7]
+                p_val = format_metric_value(metric.value_column, float(partial_row.get(metric.value_column) or 0.0))
+                partial_note = f"Note: {p_ym} is partial (month to date: {p_val}) and excluded from the forecast fit."
+
+            fc_ctx_parts = []
+            if computed_facts:
+                fc_ctx_parts.append(computed_facts)
+            fc_ctx_parts.append(
+                f"Baseline Forecast ({metric.label}, based on {fc['months_used']} complete months, "
+                f"trend {fc['trend_pct_per_month']:+.2f}%/month):\n" + "\n".join(baseline_lines)
+            )
+            if partial_note:
+                fc_ctx_parts.append(partial_note)
+            fc_ctx_parts.append(f"SQL History ({metric.sql_template}, {len(complete_rows)} complete months): {json.dumps(complete_rows)}")
+
+            llm_answer, llm_used = await ask_gemma_llm(
+                role=decision.role,
+                question=question,
+                history=history or [],
+                context_summary="\n\n".join(fc_ctx_parts),
+                task="forecast",
+            )
+
+            base0 = fc["forecast"][0]
+            low0 = fc["low"][0]
+            high0 = fc["high"][0]
+            b0_str = format_metric_value(metric.value_column, base0)
+            l0_str = format_metric_value(metric.value_column, low0)
+            h0_str = format_metric_value(metric.value_column, high0)
+
+            if llm_answer:
+                final_answer = llm_answer
+                parsed_pred = parse_llm_prediction(llm_answer)
+                out_of_range = (
+                    parsed_pred is None
+                    or (base0 > 0 and abs(parsed_pred - base0) / base0 > 0.40)
+                    or (base0 == 0 and parsed_pred > 0)
+                )
+                if out_of_range:
+                    note = (
+                        "the model's figure was outside the expected range"
+                        if parsed_pred is not None
+                        else "no prediction figure could be parsed from the model reply"
+                    )
+                    final_answer = (
+                        f"{final_answer}\n\n"
+                        f"Calculated baseline: {b0_str} (range {l0_str} to {h0_str}). "
+                        f"Note: {note}."
+                    )
+            else:
+                scope_label = f"{cat_value} {metric.label}" if cat_value else metric.label
+                pred_summary = "; ".join(
+                    f"{pred_months[i]}: {format_metric_value(metric.value_column, fc['forecast'][i])} "
+                    f"(range {format_metric_value(metric.value_column, fc['low'][i])} to "
+                    f"{format_metric_value(metric.value_column, fc['high'][i])})"
+                    for i in range(len(pred_months))
+                )
+                mtd_sentence = f" {partial_note}" if partial_note else ""
+                final_answer = (
+                    f"Calculated baseline forecast for {scope_label} ({', '.join(pred_months)}): {pred_summary}, "
+                    f"reflecting a {fc['trend_pct_per_month']:+.2f}% monthly trend.{mtd_sentence} "
+                    f"Estimate based on {fc['months_used']} months of data; treat as indicative, not a guarantee."
+                )
+
+            audit_id = log_audit_event(
+                role=decision.role,
+                action="forecast",
+                resource=f"forecast:{metric.id}",
+                decision="ALLOW",
+                reason=f"Forecasted {metric.id} for {','.join(pred_months)} via {llm_used} ({fc['months_used']} months).",
+                request_detail=detail,
+                result_count=len(table_rows),
+            )
+            return enforce_output_policy(
+                decision.role,
+                {
+                    "allowed": True,
+                    "decision": "ALLOW",
+                    "audit_id": audit_id,
+                    "role": decision.role,
+                    "resource": decision.resource,
+                    "reason": decision.reason,
+                    "answer": final_answer,
+                    "steps": [
+                        {"label": f"RBAC Policy Check ({decision.role})", "status": "complete", "detail": f"Scope: {', '.join(allowed_docs)}"},
+                        {"label": f"load_{metric.sql_template}", "status": "complete", "detail": f"{len(columns)} projected columns"},
+                        {"label": f"Baseline Forecast ({metric.id})", "status": "complete", "detail": f"{', '.join(pred_months)}: {b0_str}"},
+                        {"label": f"LLM Answer · {llm_used}", "status": "complete", "detail": f"Forecast synthesis with {CHAT_MODEL}"},
+                    ],
+                    "table": table_data,
+                    "hits": [],
+                    "allowed_doc_types": allowed_docs,
+                    "models": {"embed": embed_backend, "llm": llm_used},
+                },
+                operator_id=operator_id,
+                action="rag_ask",
+            )
+
     filter_values: dict[str, Any] | None = None
     matched_qid = None if crm_table else match_sql_template_for_question(q_lower)
     if crm_table:
@@ -216,9 +502,28 @@ async def enforce_rag_ask(
                         "sales_month" if "sales_month" in columns else ""
                     )
                     if time_col and time_col in columns:
-                        current_ym = date.today().strftime("%Y-%m")
                         distinct_months = sorted({str(r[time_col]) for r in rows if r.get(time_col)})
-                        complete_months = [m for m in distinct_months if m[:7] != current_ym]
+                        val_col = next(
+                            (
+                                c
+                                for c in columns
+                                if c != time_col
+                                and not c.endswith("_id")
+                                and any(isinstance(r.get(c), (int, float)) and not isinstance(r.get(c), bool) for r in rows)
+                            ),
+                            None,
+                        )
+                        if val_col:
+                            by_m: dict[str, float] = {}
+                            for r in rows:
+                                m_s = str(r.get(time_col) or "")
+                                if m_s:
+                                    by_m[m_s] = by_m.get(m_s, 0.0) + float(r.get(val_col) or 0.0)
+                            month_series = [(m_s, by_m[m_s]) for m_s in distinct_months]
+                        else:
+                            month_series = [(m_s, 0.0) for m_s in distinct_months]
+                        is_partial = is_newest_month_partial(month_series, today=date.today())
+                        complete_months = distinct_months[:-1] if is_partial else distinct_months
                         keep_months = set(complete_months[-requested_months:]) if complete_months else set(distinct_months[-requested_months:])
                         rows = [r for r in rows if str(r.get(time_col) or "") in keep_months]
                 table_data = {

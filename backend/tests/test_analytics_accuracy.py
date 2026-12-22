@@ -178,10 +178,19 @@ class AnalyticsAccuracyTests(unittest.TestCase):
         self.assertIn("latest=2026-12 (month to date (partial)) (60)", uc_line)
         self.assertIn("MoM change (2026-11 -> 2026-12): -120 (-66.67%)", uc_line)
 
-        # When today is in 2027-01, 2026-12 is complete and becomes worst month
-        facts_complete = compute_table_facts(table, today=date(2027, 1, 5))
+        # When today is in 2027-01 and 2026-12 has >= 50% of prev-3 median, 2026-12 is complete and becomes worst month
+        complete_table = {
+            "query_id": "monthly_revenue_trend",
+            "columns": ["sales_month", "total_orders", "unique_customers", "net_merchandise_sales"],
+            "rows": [
+                {"sales_month": "2026-10-01", "total_orders": 200, "unique_customers": 120, "net_merchandise_sales": 100000.0},
+                {"sales_month": "2026-11-01", "total_orders": 300, "unique_customers": 180, "net_merchandise_sales": 150000.0},
+                {"sales_month": "2026-12-01", "total_orders": 160, "unique_customers": 100, "net_merchandise_sales": 80000.0},
+            ],
+        }
+        facts_complete = compute_table_facts(complete_table, today=date(2027, 1, 5))
         self.assertNotIn("month to date (partial)", facts_complete)
-        self.assertIn("worst month=2026-12 ($50,000.00)", facts_complete)
+        self.assertIn("worst month=2026-12 ($80,000.00)", facts_complete)
 
     def test_03_category_detection_bound_params_unknown_category_and_rbac(self) -> None:
         # 1. Config-driven category detection with scoring and tie-breaking

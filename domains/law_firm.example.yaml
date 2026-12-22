@@ -118,6 +118,15 @@ category_dimensions:
     column: practice_area
     description: Legal practice area dimension
 
+forecast_metrics:
+  billed_amount:
+    label: Billed Amount
+    sql_template: invoices_overview
+    value_column: amount_billed
+    time_column: billed_date
+    aliases: [billed amount, billing, revenue, amount billed, invoices]
+    allowed_roles: [partner]
+
 synonyms:
   matters_overview: [matter, case, docket, practice area]
   invoices_overview: [invoice, billing, retainer, trust balance]

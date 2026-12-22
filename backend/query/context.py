@@ -11,8 +11,9 @@ logger = logging.getLogger(__name__)
 
 from ..crm.repositories import mask_email, mask_text_pii
 from ..db.client import get_connection, rows_to_dicts
-from ..domain import get_domain_config, resolve_domain_config_path
+from ..domain import ForecastMetricConfig, get_domain_config, resolve_domain_config_path
 from ..policy.pdp import evaluate_crm_access
+from .forecast import is_newest_month_partial
 
 SQL_TEMPLATES: dict[str, dict[str, Any]] = {}
 _ROUTER_PATTERNS: list[tuple[str, re.Pattern[str]]] = []
@@ -210,6 +211,7 @@ _NON_CATEGORY_NOUNS: frozenset[str] = frozenset(
         "high", "low", "new", "old", "some", "any", "that", "these", "those", "their", "your",
         "and", "for", "not", "but", "much", "many",
         "different", "various", "several", "other", "others", "kinds", "kind", "sorts", "sort",
+        "next", "future", "expected", "predict", "prediction", "forecast", "projection", "going", "forward",
         "of", "in", "on", "at", "to", "a", "an", "or",
     }
 )
@@ -370,7 +372,6 @@ def compute_table_facts(table_data: dict[str, Any] | None, *, today: date | None
 
     lines: list[str] = ["Computed facts (use these exact figures; do not recalculate extremes yourself):"]
     ref_day = today or date.today()
-    current_ym = ref_day.strftime("%Y-%m")
 
     if time_col:
         # Aggregate per month so multi-row-per-month tables (e.g. category_sales_summary) summarize cleanly
@@ -397,10 +398,10 @@ def compute_table_facts(table_data: dict[str, Any] | None, *, today: date | None
                             by_month[m_key][c] = by_month[m_key][c] / cnt
 
             latest_month = ordered_months[-1]
-            is_partial = latest_month[:7] == current_ym
-            completed_months = ordered_months[:-1] if (is_partial and len(ordered_months) > 1) else ordered_months
-
             for c in numeric_cols:
+                series = [(m, by_month[m][c]) for m in ordered_months]
+                is_partial = is_newest_month_partial(series, today=ref_day)
+                completed_months = ordered_months[:-1] if (is_partial and len(ordered_months) > 1) else ordered_months
                 is_unique_count = c.startswith("unique_")
                 is_avg_like = c.startswith(("avg_", "min_", "max_"))
                 latest_val = by_month[latest_month][c]
@@ -464,6 +465,88 @@ def match_sql_template_for_question(q_lower: str) -> str | None:
     for query_id, pattern in _ROUTER_PATTERNS:
         if pattern.search(q_lower):
             return query_id
+    return None
+
+
+_FORECAST_INTENT_RE = re.compile(
+    r"\b(?:predict|prediction|forecast|projection|next\s+month|next\s+quarter|"
+    r"next\s+\d+\s+months?|expected\s+sales|going\s+forward)\b",
+    re.I,
+)
+
+
+def detect_forecast_intent(q_lower: str) -> tuple[bool, int]:
+    """Return (is_forecast, horizon_months capped at 3)."""
+    if not _FORECAST_INTENT_RE.search(q_lower):
+        return False, 1
+    if re.search(r"\bnext\s+quarter\b", q_lower):
+        return True, 3
+    m = re.search(r"\bnext\s+(\d+)\s+months?\b", q_lower)
+    if m:
+        return True, max(1, min(int(m.group(1)), 3))
+    return True, 1
+
+
+def resolve_forecast_metric(
+    q_lower: str,
+    *,
+    has_category: bool,
+    category_dim: str = "product_category",
+) -> ForecastMetricConfig | None:
+    """Resolve the best matching ForecastMetricConfig from the active domain config."""
+    cfg = get_domain_config()
+    if not cfg.forecast_metrics:
+        return None
+    all_metrics = list(cfg.forecast_metrics.values())
+    if has_category:
+        candidates = [m for m in all_metrics if m.filter_dimension == category_dim] or all_metrics
+    else:
+        candidates = [m for m in all_metrics if not m.filter_dimension] or all_metrics
+
+    best_metric: ForecastMetricConfig | None = None
+    best_score = 0
+    for m in candidates:
+        score = 0
+        for alias in (*m.aliases, m.label.lower(), m.id.lower()):
+            a_norm = alias.strip().lower()
+            if a_norm and re.search(rf"\b{re.escape(a_norm)}\b", q_lower):
+                score += len(a_norm.split())
+        if score > best_score:
+            best_score = score
+            best_metric = m
+    if best_metric is not None:
+        return best_metric
+
+    for m in candidates:
+        if any(tok in f"{m.id} {m.label} {m.value_column}".lower() for tok in ("revenue", "sales", "billed")):
+            return m
+    return candidates[0]
+
+
+def format_metric_value(col: str, val: float) -> str:
+    return _format_fact_val(col, val)
+
+
+def parse_llm_prediction(text: str) -> float | None:
+    """Extract the model's predicted number from a forecast response."""
+    if not text:
+        return None
+    m_line = re.search(r"PREDICTION\s*:\s*\$?\s*([\d,]+(?:\.\d+)?)", text, re.I)
+    if m_line:
+        try:
+            return float(m_line.group(1).replace(",", ""))
+        except ValueError:
+            pass
+    m_pred = re.search(
+        r"\b(?:predict(?:ed|ion|s)?|forecast(?:ed|s)?|expect(?:ed|s)?)\b[^$\d\n]{0,45}\$?\s*([\d,]+(?:\.\d+)?)",
+        text,
+        re.I,
+    )
+    if m_pred:
+        try:
+            return float(m_pred.group(1).replace(",", ""))
+        except ValueError:
+            pass
     return None
 
 

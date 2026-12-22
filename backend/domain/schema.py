@@ -144,6 +144,18 @@ class IngestionSourceConfig:
 
 
 @dataclass(frozen=True)
+class ForecastMetricConfig:
+    id: str
+    label: str
+    sql_template: str
+    value_column: str
+    time_column: str
+    filter_dimension: str = ""
+    aliases: tuple[str, ...] = ()
+    allowed_roles: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class DomainConfig:
     name: str
     description: str
@@ -159,6 +171,7 @@ class DomainConfig:
     sql_templates: dict[str, SqlTemplateConfig]
     ingestion_sources: tuple[IngestionSourceConfig, ...]
     crm_output_table_rules: dict[str, tuple[str, str, tuple[str, ...]]] = field(default_factory=dict)
+    forecast_metrics: dict[str, ForecastMetricConfig] = field(default_factory=dict)
 
 
 def _require_mapping(val: Any, ctx: str) -> dict[str, Any]:
@@ -631,6 +644,95 @@ def parse_domain_config(raw: Any) -> DomainConfig:
             _require_str_tuple(s_map.get("columns"), f"crm_output_table_rules.{qid}.columns", allow_empty=False),
         )
 
+    # 12. Optional Forecast Metrics
+    raw_fm = root.get("forecast_metrics")
+    forecast_metrics: dict[str, ForecastMetricConfig] = {}
+    if raw_fm is not None:
+        if isinstance(raw_fm, dict):
+            fm_items = [
+                (_require_non_empty_str(k, "forecast_metrics key"), _require_mapping(v, f"forecast_metrics.{k}"))
+                for k, v in raw_fm.items()
+            ]
+        elif isinstance(raw_fm, list):
+            fm_items = []
+            for idx, item in enumerate(raw_fm):
+                m_map = _require_mapping(item, f"forecast_metrics[{idx}]")
+                m_id = _require_non_empty_str(m_map.get("id"), f"forecast_metrics[{idx}].id")
+                fm_items.append((m_id, m_map))
+        else:
+            raise DomainConfigError(f"Expected mapping or list for forecast_metrics, got {type(raw_fm).__name__}.")
+
+        for fm_id, fm_map in fm_items:
+            if fm_id in forecast_metrics:
+                raise DomainConfigError(f"Duplicate forecast_metrics id '{fm_id}'.")
+            label = _require_non_empty_str(fm_map.get("label"), f"forecast_metrics.{fm_id}.label")
+            tmpl_id = _require_non_empty_str(fm_map.get("sql_template"), f"forecast_metrics.{fm_id}.sql_template")
+            if tmpl_id not in sql_templates:
+                raise DomainConfigError(
+                    f"Unknown sql_template '{tmpl_id}' in forecast_metrics.{fm_id}.sql_template."
+                )
+            tmpl = sql_templates[tmpl_id]
+            val_col = _require_non_empty_str(fm_map.get("value_column"), f"forecast_metrics.{fm_id}.value_column")
+            if val_col not in tmpl.column_expressions:
+                raise DomainConfigError(
+                    f"Unknown value_column '{val_col}' on sql_template '{tmpl_id}' in forecast_metrics.{fm_id}."
+                )
+            t_col = _require_non_empty_str(fm_map.get("time_column"), f"forecast_metrics.{fm_id}.time_column")
+            if t_col not in tmpl.column_expressions:
+                raise DomainConfigError(
+                    f"Unknown time_column '{t_col}' on sql_template '{tmpl_id}' in forecast_metrics.{fm_id}."
+                )
+            f_dim = str(fm_map.get("filter_dimension") or "").strip()
+            if f_dim and f_dim not in category_dimensions:
+                raise DomainConfigError(
+                    f"Unknown filter_dimension '{f_dim}' in forecast_metrics.{fm_id}."
+                )
+            aliases = _require_str_tuple(fm_map.get("aliases"), f"forecast_metrics.{fm_id}.aliases")
+            raw_allowed = fm_map.get("allowed_roles")
+            if raw_allowed is not None:
+                allowed_roles = _require_str_tuple(
+                    raw_allowed, f"forecast_metrics.{fm_id}.allowed_roles", allow_empty=False
+                )
+                for r_name in allowed_roles:
+                    if r_name not in role_set:
+                        raise DomainConfigError(
+                            f"Unknown role '{r_name}' in forecast_metrics.{fm_id}.allowed_roles."
+                        )
+                    role_cols = tmpl.columns_by_role.get(r_name, ())
+                    if val_col not in role_cols:
+                        raise DomainConfigError(
+                            f"Role '{r_name}' in forecast_metrics.{fm_id}.allowed_roles cannot access "
+                            f"value_column '{val_col}' in sql_template '{tmpl_id}'."
+                        )
+                    if t_col not in role_cols:
+                        raise DomainConfigError(
+                            f"Role '{r_name}' in forecast_metrics.{fm_id}.allowed_roles cannot access "
+                            f"time_column '{t_col}' in sql_template '{tmpl_id}'."
+                        )
+            else:
+                allowed_roles = tuple(
+                    r_name
+                    for r_name in roles_tuple
+                    if val_col in tmpl.columns_by_role.get(r_name, ())
+                    and t_col in tmpl.columns_by_role.get(r_name, ())
+                )
+                if not allowed_roles:
+                    raise DomainConfigError(
+                        f"No role in sql_template '{tmpl_id}' can access both '{val_col}' and '{t_col}' "
+                        f"for forecast_metrics.{fm_id}."
+                    )
+
+            forecast_metrics[fm_id] = ForecastMetricConfig(
+                id=fm_id,
+                label=label,
+                sql_template=tmpl_id,
+                value_column=val_col,
+                time_column=t_col,
+                filter_dimension=f_dim,
+                aliases=aliases,
+                allowed_roles=allowed_roles,
+            )
+
     return DomainConfig(
         name=name,
         description=description,
@@ -646,4 +748,5 @@ def parse_domain_config(raw: Any) -> DomainConfig:
         sql_templates=sql_templates,
         ingestion_sources=tuple(ingestion_sources),
         crm_output_table_rules=crm_output_table_rules,
+        forecast_metrics=forecast_metrics,
     )

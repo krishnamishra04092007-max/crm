@@ -118,6 +118,8 @@ npm run dev:frontend
 
 Open `http://localhost:3000` in your browser.
 
+Example Copilot forecast question: `"Analyze the previous sales of electronics and predict next month"` (or `"Forecast revenue for the next 3 months"`). Forecasts use up to 12 complete months of historical data via a linear-trend + trailing-mean baseline and are indicative estimates only, not guarantees.
+
 ---
 
 ## Testing & Verification
