@@ -16,7 +16,7 @@ import { useRbac } from "../../providers/RbacProvider";
 
 interface TraceStep {
   label: string;
-  status: "complete" | "denied";
+  status: "complete" | "denied" | "replaced";
   detail: string;
 }
 
@@ -33,6 +33,14 @@ interface CopilotSource {
   similarity?: number;
 }
 
+interface CopilotProvenance {
+  query_id?: string | null;
+  columns?: string[];
+  row_count?: number;
+  chunks?: string[];
+  number_check?: "passed" | "replaced" | "skipped";
+}
+
 interface CopilotMessage {
   id: string;
   sender: "user" | "assistant";
@@ -42,6 +50,7 @@ interface CopilotMessage {
   steps?: TraceStep[];
   table?: CopilotTable | null;
   sources?: CopilotSource[];
+  provenance?: CopilotProvenance;
   allowedDocTypes?: string[];
   writingSummary?: boolean;
 }
@@ -150,6 +159,7 @@ export function CopilotPanel({ onClose }: { onClose?: () => void }) {
         auditId: data.audit_id,
         steps: data.steps,
         table: data.table,
+        provenance: data.provenance,
         allowedDocTypes: data.allowed_doc_types,
         writingSummary: false,
       };
@@ -203,6 +213,7 @@ export function CopilotPanel({ onClose }: { onClose?: () => void }) {
             steps: (evt.steps as TraceStep[]) || [],
             table: (evt.table as CopilotTable | null) ?? null,
             sources: (evt.sources as CopilotSource[]) || [],
+            provenance: evt.provenance as CopilotProvenance | undefined,
             allowedDocTypes: (evt.allowed_doc_types as string[]) || [],
             writingSummary: true,
           };
@@ -220,6 +231,9 @@ export function CopilotPanel({ onClose }: { onClose?: () => void }) {
               auditId: evt.audit_id as number | undefined,
               steps: (evt.steps as TraceStep[]) || (idx >= 0 ? prev[idx].steps : undefined),
               table: isDeny ? null : idx >= 0 ? prev[idx].table : null,
+              provenance: isDeny
+                ? undefined
+                : (evt.provenance as CopilotProvenance | undefined) ?? (idx >= 0 ? prev[idx].provenance : undefined),
               writingSummary: false,
             };
             if (idx >= 0) {
@@ -363,6 +377,8 @@ export function CopilotPanel({ onClose }: { onClose?: () => void }) {
                         className={`rounded-xl border px-3 py-2 text-xs ${
                           step.status === "denied"
                             ? "bg-rose-50/70 border-rose-200 text-rose-800"
+                            : step.status === "replaced"
+                            ? "bg-amber-50/70 border-amber-200 text-amber-800"
                             : "bg-slate-50/70 border-slate-200/80 text-slate-700"
                         }`}
                       >
@@ -374,6 +390,8 @@ export function CopilotPanel({ onClose }: { onClose?: () => void }) {
                           <div className="flex items-center gap-2 min-w-0">
                             {step.status === "denied" ? (
                               <ShieldAlert className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                            ) : step.status === "replaced" ? (
+                              <ShieldAlert className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                             ) : (
                               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                             )}
@@ -382,6 +400,8 @@ export function CopilotPanel({ onClose }: { onClose?: () => void }) {
                               className={`text-[10px] font-semibold px-1.5 py-0.2 rounded ${
                                 step.status === "denied"
                                   ? "bg-rose-100 text-rose-700"
+                                  : step.status === "replaced"
+                                  ? "bg-amber-100 text-amber-700"
                                   : "bg-emerald-50 text-emerald-700"
                               }`}
                             >
@@ -434,6 +454,25 @@ export function CopilotPanel({ onClose }: { onClose?: () => void }) {
                   </div>
                 ) : (
                   <p className="whitespace-pre-line">{renderFormattedText(msg.text)}</p>
+                )}
+                {!isDenied && !msg.writingSummary && msg.provenance && (
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    {msg.provenance.query_id && (
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200/70">
+                        Data: {msg.provenance.query_id} · {msg.provenance.row_count ?? 0} rows
+                      </span>
+                    )}
+                    {msg.provenance.number_check === "passed" && (
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200/70">
+                        Numbers verified
+                      </span>
+                    )}
+                    {msg.provenance.number_check === "replaced" && (
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200/70">
+                        Answer replaced: figures not verified
+                      </span>
+                    )}
+                  </div>
                 )}
                 {msg.auditId && (
                   <div className="mt-1.5 text-[10px] font-mono text-slate-400">

@@ -40,6 +40,7 @@ from .context import (
     synthesize_natural_answer,
 )
 from .forecast import advance_month_ym, forecast_next_months, is_newest_month_partial
+from .grounding import apply_number_grounding, build_provenance
 from .intent import build_conversational_reply, detect_chat_intent
 
 
@@ -102,8 +103,11 @@ def _should_cache_answer(
     llm_used: str,
     table_data: dict[str, Any] | None,
     checked_payload: dict[str, Any],
+    was_replaced: bool = False,
 ) -> bool:
     if not is_cache_enabled():
+        return False
+    if was_replaced:
         return False
     if history:
         return False
@@ -531,6 +535,20 @@ async def enforce_rag_ask(
             l0_str = format_metric_value(metric.value_column, low0)
             h0_str = format_metric_value(metric.value_column, high0)
 
+            scope_label = f"{cat_value} {metric.label}" if cat_value else metric.label
+            pred_summary = "; ".join(
+                f"{pred_months[i]}: {format_metric_value(metric.value_column, fc['forecast'][i])} "
+                f"(range {format_metric_value(metric.value_column, fc['low'][i])} to "
+                f"{format_metric_value(metric.value_column, fc['high'][i])})"
+                for i in range(len(pred_months))
+            )
+            mtd_sentence = f" {partial_note}" if partial_note else ""
+            forecast_fallback_answer = (
+                f"Calculated baseline forecast for {scope_label} ({', '.join(pred_months)}): {pred_summary}, "
+                f"reflecting a {fc['trend_pct_per_month']:+.2f}% monthly trend.{mtd_sentence} "
+                f"Estimate based on {fc['months_used']} months of data; treat as indicative, not a guarantee."
+            )
+
             if llm_answer:
                 parsed_pred = parse_llm_prediction(llm_answer)
                 final_answer = strip_prediction_line(llm_answer)
@@ -551,19 +569,21 @@ async def enforce_rag_ask(
                         f"Note: {note}."
                     )
             else:
-                scope_label = f"{cat_value} {metric.label}" if cat_value else metric.label
-                pred_summary = "; ".join(
-                    f"{pred_months[i]}: {format_metric_value(metric.value_column, fc['forecast'][i])} "
-                    f"(range {format_metric_value(metric.value_column, fc['low'][i])} to "
-                    f"{format_metric_value(metric.value_column, fc['high'][i])})"
-                    for i in range(len(pred_months))
-                )
-                mtd_sentence = f" {partial_note}" if partial_note else ""
-                final_answer = (
-                    f"Calculated baseline forecast for {scope_label} ({', '.join(pred_months)}): {pred_summary}, "
-                    f"reflecting a {fc['trend_pct_per_month']:+.2f}% monthly trend.{mtd_sentence} "
-                    f"Estimate based on {fc['months_used']} months of data; treat as indicative, not a guarantee."
-                )
+                final_answer = forecast_fallback_answer
+
+            final_answer, num_check_status, num_step, _ = apply_number_grounding(
+                answer=final_answer,
+                is_model_answer=bool(llm_answer) and llm_used != "fallback",
+                role=decision.role,
+                question=question,
+                table_data=table_data,
+                computed_facts=computed_facts,
+                forecast=fc,
+                forecast_fallback_answer=forecast_fallback_answer,
+                hits=[],
+                operator_id=operator_id,
+                resource=f"forecast:{metric.id}",
+            )
 
             audit_id = log_audit_event(
                 role=decision.role,
@@ -574,6 +594,14 @@ async def enforce_rag_ask(
                 request_detail=detail,
                 result_count=len(table_rows),
             )
+            fc_steps = [
+                {"label": f"RBAC Policy Check ({decision.role})", "status": "complete", "detail": f"Scope: {', '.join(allowed_docs)}"},
+                {"label": f"load_{metric.sql_template}", "status": "complete", "detail": f"{len(columns)} projected columns"},
+                {"label": f"Baseline Forecast ({metric.id})", "status": "complete", "detail": f"{', '.join(pred_months)}: {b0_str}"},
+                {"label": f"LLM Answer · {llm_used}", "status": "complete", "detail": f"Forecast synthesis with {CHAT_MODEL}"},
+            ]
+            if num_step:
+                fc_steps.append(num_step)
             return enforce_output_policy(
                 decision.role,
                 {
@@ -584,16 +612,12 @@ async def enforce_rag_ask(
                     "resource": decision.resource,
                     "reason": decision.reason,
                     "answer": final_answer,
-                    "steps": [
-                        {"label": f"RBAC Policy Check ({decision.role})", "status": "complete", "detail": f"Scope: {', '.join(allowed_docs)}"},
-                        {"label": f"load_{metric.sql_template}", "status": "complete", "detail": f"{len(columns)} projected columns"},
-                        {"label": f"Baseline Forecast ({metric.id})", "status": "complete", "detail": f"{', '.join(pred_months)}: {b0_str}"},
-                        {"label": f"LLM Answer · {llm_used}", "status": "complete", "detail": f"Forecast synthesis with {CHAT_MODEL}"},
-                    ],
+                    "steps": fc_steps,
                     "table": table_data,
                     "hits": [],
                     "allowed_doc_types": allowed_docs,
                     "models": {"embed": embed_backend, "llm": llm_used},
+                    "provenance": build_provenance(table_data, [], num_check_status),
                 },
                 operator_id=operator_id,
                 action="rag_ask",
@@ -718,6 +742,7 @@ async def enforce_rag_ask(
     if use_fast_lookup and table_data is not None:
         final_answer = build_deterministic_lookup_answer(table_data, computed_facts)
         llm_used = "deterministic-lookup"
+        is_model_answer = False
     else:
         llm_answer, llm_used = await ask_gemma_llm(
             role=decision.role,
@@ -726,6 +751,7 @@ async def enforce_rag_ask(
             context_summary="\n\n".join(ctx_parts),
             conversational_only=False,
         )
+        is_model_answer = bool(llm_answer) and llm_used != "fallback"
 
         final_answer = llm_answer or synthesize_natural_answer(
             role=decision.role,
@@ -735,6 +761,21 @@ async def enforce_rag_ask(
             crm_summary=crm_summary,
             crm_open_deals=crm_open_deals,
         )
+
+    final_answer, num_check_status, num_step, was_replaced = apply_number_grounding(
+        answer=final_answer,
+        is_model_answer=is_model_answer,
+        role=decision.role,
+        question=question,
+        table_data=table_data,
+        computed_facts=computed_facts,
+        forecast=None,
+        hits=hits,
+        crm_summary=crm_summary,
+        crm_open_deals=crm_open_deals,
+        operator_id=operator_id,
+        resource=decision.resource,
+    )
 
     audit_id = log_audit_event(
         role=decision.role,
@@ -769,6 +810,8 @@ async def enforce_rag_ask(
             steps.append(
                 {"label": f"LLM Answer · {llm_used}", "status": "complete", "detail": f"Grounded synthesis with {CHAT_MODEL}"}
             )
+    if num_step:
+        steps.append(num_step)
 
     checked = enforce_output_policy(
         decision.role,
@@ -785,6 +828,7 @@ async def enforce_rag_ask(
             "hits": hits,
             "allowed_doc_types": allowed_docs,
             "models": {"embed": embed_backend, "llm": llm_used},
+            "provenance": build_provenance(table_data, hits, num_check_status),
         },
         operator_id=operator_id,
         action="rag_ask",
@@ -797,6 +841,7 @@ async def enforce_rag_ask(
         llm_used=llm_used,
         table_data=table_data,
         checked_payload=checked,
+        was_replaced=was_replaced,
     ):
         to_cache = copy.deepcopy(checked)
         to_cache.pop("audit_id", None)
@@ -901,6 +946,7 @@ async def enforce_rag_ask_stream(
                     })
                     yield _ndjson_line({"event": "done"})
                     return
+                cached_prov = checked.get("provenance") or build_provenance(cached_table, cached_hits, "skipped")
                 yield _ndjson_line({
                     "event": "meta",
                     "route": (cached_table or {}).get("query_id") or "rag",
@@ -908,6 +954,7 @@ async def enforce_rag_ask_stream(
                     "steps": checked.get("steps", []),
                     "table": cached_table,
                     "allowed_doc_types": checked.get("allowed_doc_types", []),
+                    "provenance": cached_prov,
                 })
                 yield _ndjson_line({
                     "event": "answer",
@@ -916,6 +963,7 @@ async def enforce_rag_ask_stream(
                     "audit_id": checked.get("audit_id"),
                     "steps": checked.get("steps", []),
                     "models": checked.get("models"),
+                    "provenance": cached_prov,
                 })
                 yield _ndjson_line({"event": "done"})
                 return
@@ -1352,6 +1400,7 @@ async def enforce_rag_ask_stream(
                     "steps": pre_steps,
                     "table": table_data,
                     "allowed_doc_types": allowed_docs,
+                    "provenance": build_provenance(table_data, [], "skipped"),
                 })
 
                 computed_facts = compute_table_facts(
@@ -1388,6 +1437,20 @@ async def enforce_rag_ask_stream(
                     task="forecast",
                 )
 
+                scope_label = f"{cat_value} {metric.label}" if cat_value else metric.label
+                pred_summary = "; ".join(
+                    f"{pred_months[i]}: {format_metric_value(metric.value_column, fc['forecast'][i])} "
+                    f"(range {format_metric_value(metric.value_column, fc['low'][i])} to "
+                    f"{format_metric_value(metric.value_column, fc['high'][i])})"
+                    for i in range(len(pred_months))
+                )
+                mtd_sentence = f" {partial_note}" if partial_note else ""
+                forecast_fallback_answer = (
+                    f"Calculated baseline forecast for {scope_label} ({', '.join(pred_months)}): {pred_summary}, "
+                    f"reflecting a {fc['trend_pct_per_month']:+.2f}% monthly trend.{mtd_sentence} "
+                    f"Estimate based on {fc['months_used']} months of data; treat as indicative, not a guarantee."
+                )
+
                 if llm_answer:
                     parsed_pred = parse_llm_prediction(llm_answer)
                     final_answer = strip_prediction_line(llm_answer)
@@ -1408,19 +1471,21 @@ async def enforce_rag_ask_stream(
                             f"Note: {note}."
                         )
                 else:
-                    scope_label = f"{cat_value} {metric.label}" if cat_value else metric.label
-                    pred_summary = "; ".join(
-                        f"{pred_months[i]}: {format_metric_value(metric.value_column, fc['forecast'][i])} "
-                        f"(range {format_metric_value(metric.value_column, fc['low'][i])} to "
-                        f"{format_metric_value(metric.value_column, fc['high'][i])})"
-                        for i in range(len(pred_months))
-                    )
-                    mtd_sentence = f" {partial_note}" if partial_note else ""
-                    final_answer = (
-                        f"Calculated baseline forecast for {scope_label} ({', '.join(pred_months)}): {pred_summary}, "
-                        f"reflecting a {fc['trend_pct_per_month']:+.2f}% monthly trend.{mtd_sentence} "
-                        f"Estimate based on {fc['months_used']} months of data; treat as indicative, not a guarantee."
-                    )
+                    final_answer = forecast_fallback_answer
+
+                final_answer, num_check_status, num_step, _ = apply_number_grounding(
+                    answer=final_answer,
+                    is_model_answer=bool(llm_answer) and llm_used != "fallback",
+                    role=decision.role,
+                    question=question,
+                    table_data=table_data,
+                    computed_facts=computed_facts,
+                    forecast=fc,
+                    forecast_fallback_answer=forecast_fallback_answer,
+                    hits=[],
+                    operator_id=operator_id,
+                    resource=f"forecast:{metric.id}",
+                )
 
                 audit_id = log_audit_event(
                     role=decision.role,
@@ -1435,6 +1500,9 @@ async def enforce_rag_ask_stream(
                     *pre_steps,
                     {"label": f"LLM Answer · {llm_used}", "status": "complete", "detail": f"Forecast synthesis with {CHAT_MODEL}"},
                 ]
+                if num_step:
+                    all_steps.append(num_step)
+                fc_prov = build_provenance(table_data, [], num_check_status)
                 checked = enforce_output_policy(
                     decision.role,
                     {
@@ -1450,6 +1518,7 @@ async def enforce_rag_ask_stream(
                         "hits": [],
                         "allowed_doc_types": allowed_docs,
                         "models": {"embed": embed_backend, "llm": llm_used},
+                        "provenance": fc_prov,
                     },
                     operator_id=operator_id,
                     action="rag_ask",
@@ -1461,6 +1530,7 @@ async def enforce_rag_ask_stream(
                     "audit_id": checked.get("audit_id"),
                     "steps": checked.get("steps", []),
                     "models": checked.get("models"),
+                    "provenance": checked.get("provenance", fc_prov),
                 })
                 yield _ndjson_line({"event": "done"})
                 return
@@ -1591,6 +1661,7 @@ async def enforce_rag_ask_stream(
             "steps": pre_steps,
             "table": table_data,
             "allowed_doc_types": allowed_docs,
+            "provenance": build_provenance(table_data, hits, "skipped"),
         })
 
         computed_facts = ""
@@ -1626,6 +1697,7 @@ async def enforce_rag_ask_stream(
         if use_fast_lookup and table_data is not None:
             final_answer = build_deterministic_lookup_answer(table_data, computed_facts)
             llm_used = "deterministic-lookup"
+            is_model_answer = False
         else:
             llm_answer, llm_used = await ask_gemma_llm(
                 role=decision.role,
@@ -1634,6 +1706,7 @@ async def enforce_rag_ask_stream(
                 context_summary="\n\n".join(ctx_parts),
                 conversational_only=False,
             )
+            is_model_answer = bool(llm_answer) and llm_used != "fallback"
 
             final_answer = llm_answer or synthesize_natural_answer(
                 role=decision.role,
@@ -1643,6 +1716,21 @@ async def enforce_rag_ask_stream(
                 crm_summary=crm_summary,
                 crm_open_deals=crm_open_deals,
             )
+
+        final_answer, num_check_status, num_step, was_replaced = apply_number_grounding(
+            answer=final_answer,
+            is_model_answer=is_model_answer,
+            role=decision.role,
+            question=question,
+            table_data=table_data,
+            computed_facts=computed_facts,
+            forecast=None,
+            hits=hits,
+            crm_summary=crm_summary,
+            crm_open_deals=crm_open_deals,
+            operator_id=operator_id,
+            resource=decision.resource,
+        )
 
         audit_id = log_audit_event(
             role=decision.role,
@@ -1664,7 +1752,10 @@ async def enforce_rag_ask_stream(
                 all_steps.append(
                     {"label": f"LLM Answer · {llm_used}", "status": "complete", "detail": f"Grounded synthesis with {CHAT_MODEL}"}
                 )
+        if num_step:
+            all_steps.append(num_step)
 
+        stream_prov = build_provenance(table_data, hits, num_check_status)
         checked = enforce_output_policy(
             decision.role,
             {
@@ -1680,6 +1771,7 @@ async def enforce_rag_ask_stream(
                 "hits": hits,
                 "allowed_doc_types": allowed_docs,
                 "models": {"embed": embed_backend, "llm": llm_used},
+                "provenance": stream_prov,
             },
             operator_id=operator_id,
             action="rag_ask",
@@ -1692,6 +1784,7 @@ async def enforce_rag_ask_stream(
             llm_used=llm_used,
             table_data=table_data,
             checked_payload=checked,
+            was_replaced=was_replaced,
         ):
             to_cache = copy.deepcopy(checked)
             to_cache.pop("audit_id", None)
@@ -1704,6 +1797,7 @@ async def enforce_rag_ask_stream(
             "audit_id": checked.get("audit_id"),
             "steps": checked.get("steps", []),
             "models": checked.get("models"),
+            "provenance": checked.get("provenance", stream_prov),
         })
         yield _ndjson_line({"event": "done"})
     except Exception as exc:

@@ -321,6 +321,7 @@ class FastAnswersTests(unittest.TestCase):
             "hits",
             "allowed_doc_types",
             "models",
+            "provenance",
         }
         self.assertEqual(set(body.keys()), expected_keys)
 
