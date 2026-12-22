@@ -1,11 +1,13 @@
 """SQL templates, projected SQL builder, CRM context queries, and deterministic fallback synthesis."""
 from __future__ import annotations
 
+import logging
 import re
 from datetime import date
-from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 from ..crm.repositories import mask_email, mask_text_pii
 from ..db.client import get_connection, rows_to_dicts
@@ -136,14 +138,15 @@ def parse_month_window(q_lower: str) -> tuple[int | None, bool]:
     """Return (months_count, exclude_partial_current_month)."""
     has_this = bool(re.search(r"\b(?:this|current)\s+month\b", q_lower))
     has_compare = bool(re.search(r"\b(?:compare|comparison|vs|versus|against|including|with)\b", q_lower))
+    last_month_pat = r"\b(?:last|past|previous)\s+months?(?:'s|’s)?\b|\blast-?month\b"
     m_n = re.search(r"\b(?:last|past|previous|recent)\s+(\d+)\s+months?\b", q_lower)
     if has_this:
         if has_compare and m_n:
             return max(1, min(int(m_n.group(1)), 24)) + 1, False
-        if has_compare and re.search(r"\b(?:last|past|previous)\s+month\b", q_lower):
+        if has_compare and re.search(last_month_pat, q_lower):
             return 2, False
         return 1, False
-    if re.search(r"\b(?:last|past|previous)\s+month\b", q_lower):
+    if re.search(last_month_pat, q_lower):
         return 1, True
     if m_n:
         return max(1, min(int(m_n.group(1)), 24)), True
@@ -163,12 +166,33 @@ def _fetch_category_values(dim_name: str) -> list[str]:
     dim = cfg.category_dimensions.get(dim_name)
     if not dim:
         return []
+    if dim.values:
+        return list(dim.values)
     conn = get_connection()
     try:
         rows = conn.execute(f"SELECT DISTINCT {dim.column} FROM {dim.table} ORDER BY {dim.column} ASC").fetchall()
         return [str(r[0]) for r in rows if r and r[0] is not None]
     finally:
         conn.close()
+
+
+def _get_category_synonyms(dim_name: str, categories: list[str]) -> dict[str, tuple[str, ...]]:
+    cfg = get_domain_config()
+    dim = cfg.category_dimensions.get(dim_name)
+    if not dim or not dim.synonyms:
+        return {}
+    valid = set(categories)
+    resolved: dict[str, tuple[str, ...]] = {}
+    for cat, syns in dim.synonyms.items():
+        if cat not in valid:
+            logger.warning(
+                "Ignoring synonyms for unknown category %r in dimension %r.",
+                cat,
+                dim_name,
+            )
+            continue
+        resolved[cat] = syns
+    return resolved
 
 
 _NON_CATEGORY_NOUNS: frozenset[str] = frozenset(
@@ -194,8 +218,20 @@ _NON_CATEGORY_NOUNS: frozenset[str] = frozenset(
 _CATEGORY_FILLER_WORDS: frozenset[str] = frozenset({"and", "or", "the", "of", "for", "in", "by"})
 
 
-def _score_category_matches(q_lower: str, categories: list[str]) -> list[tuple[str, int]]:
+def _token_in_question(tok: str, q_lower: str) -> bool:
+    if len(tok) <= 3:
+        return bool(re.search(rf"\b{re.escape(tok)}\b", q_lower))
+    stem = tok[:-1] if tok.endswith("s") and len(tok) >= 5 else tok
+    return bool(re.search(rf"\b{re.escape(stem)}(?:es|s)?\b", q_lower))
+
+
+def _score_category_matches(
+    q_lower: str,
+    categories: list[str],
+    synonyms_by_cat: dict[str, tuple[str, ...]] | None = None,
+) -> list[tuple[str, int]]:
     scored: list[tuple[str, int]] = []
+    syn_map = synonyms_by_cat or {}
     for cat in categories:
         cat_norm = cat.lower()
         variants = {cat_norm, cat_norm.replace("&", "and"), cat_norm.replace("and", "&")}
@@ -209,21 +245,35 @@ def _score_category_matches(q_lower: str, categories: list[str]) -> list[tuple[s
             if len(t) >= 2 and t not in _CATEGORY_FILLER_WORDS
         ]
         score = 0
+        matched_terms: set[str] = set()
         for tok in tokens:
-            if len(tok) <= 3:
-                if re.search(rf"\b{re.escape(tok)}\b", q_lower):
+            if _token_in_question(tok, q_lower):
+                score += 1
+                matched_terms.add(tok)
+
+        for syn in syn_map.get(cat, ()):
+            syn_norm = syn.strip().lower()
+            if not syn_norm or syn_norm in matched_terms:
+                continue
+            if " " in syn_norm:
+                if re.search(rf"\b{re.escape(syn_norm)}\b", q_lower):
                     score += 1
-            else:
-                stem = tok[:-1] if tok.endswith("s") and len(tok) >= 5 else tok
-                if re.search(rf"\b{re.escape(stem)}(?:es|s)?\b", q_lower):
-                    score += 1
+                    matched_terms.add(syn_norm)
+            elif _token_in_question(syn_norm, q_lower):
+                score += 1
+                matched_terms.add(syn_norm)
+
         if score > 0:
             scored.append((cat, score))
     return scored
 
 
-def _match_category_name(q_lower: str, categories: list[str]) -> str | None:
-    scored = _score_category_matches(q_lower, categories)
+def _match_category_name(
+    q_lower: str,
+    categories: list[str],
+    synonyms_by_cat: dict[str, tuple[str, ...]] | None = None,
+) -> str | None:
+    scored = _score_category_matches(q_lower, categories, synonyms_by_cat=synonyms_by_cat)
     if not scored:
         return None
     top_score = max(s for _, s in scored)
@@ -241,8 +291,9 @@ def detect_category_intent(
     if not categories:
         return "none", None, []
 
+    synonyms_by_cat = _get_category_synonyms(dim_name, categories)
     q_lower = question.lower()
-    scored = _score_category_matches(q_lower, categories)
+    scored = _score_category_matches(q_lower, categories, synonyms_by_cat=synonyms_by_cat)
     if scored:
         top_score = max(s for _, s in scored)
         top_cats = [c for c, s in scored if s == top_score]
@@ -277,33 +328,6 @@ def detect_category_intent(
                     return "unknown", candidate, categories
 
     return "none", None, categories
-
-
-def suggest_closest_categories(candidate: str, categories: list[str], *, max_suggestions: int = 2) -> list[str]:
-    """Compute up to `max_suggestions` closest category names using shared substrings and sequence similarity."""
-    cand = (candidate or "").strip().lower()
-    if not cand or not categories:
-        return []
-
-    scored: list[tuple[float, str]] = []
-    for cat in categories:
-        cat_norm = cat.lower()
-        tokens = [t for t in re.split(r"[^a-z0-9]+", cat_norm) if len(t) >= 2 and t not in _CATEGORY_FILLER_WORDS]
-        best_ratio = 0.0
-        best_lcs = 0
-        for target in [cat_norm, *tokens]:
-            sm = SequenceMatcher(None, cand, target)
-            ratio = sm.ratio()
-            lcs = sm.find_longest_match(0, len(cand), 0, len(target)).size
-            if ratio > best_ratio:
-                best_ratio = ratio
-            if lcs > best_lcs:
-                best_lcs = lcs
-        if best_lcs >= 3 or best_ratio >= 0.5:
-            scored.append((best_ratio + 0.1 * best_lcs, cat))
-
-    scored.sort(key=lambda item: item[0], reverse=True)
-    return [cat for _, cat in scored[:max_suggestions]]
 
 
 def _format_fact_val(col: str, val: float) -> str:

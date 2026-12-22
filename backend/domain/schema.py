@@ -89,6 +89,8 @@ class CategoryDimensionConfig:
     table: str
     column: str
     description: str = ""
+    values: tuple[str, ...] = ()
+    synonyms: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -380,11 +382,28 @@ def parse_domain_config(raw: Any) -> DomainConfig:
             raise DomainConfigError(
                 f"Unknown column '{col}' on table '{tbl}' in category_dimensions.{d_key}.column."
             )
+        fixed_values = _require_str_tuple(d_map.get("values"), f"category_dimensions.{d_key}.values")
+        dim_synonyms_raw = _require_mapping(
+            d_map.get("synonyms") or {}, f"category_dimensions.{d_key}.synonyms"
+        )
+        dim_synonyms: dict[str, tuple[str, ...]] = {}
+        for cat_val, syn_list in dim_synonyms_raw.items():
+            c_val = _require_non_empty_str(cat_val, f"category_dimensions.{d_key}.synonyms key")
+            if fixed_values and c_val not in fixed_values:
+                raise DomainConfigError(
+                    f"Unknown category '{c_val}' in category_dimensions.{d_key}.synonyms "
+                    f"(expected one of: {', '.join(fixed_values)})."
+                )
+            dim_synonyms[c_val] = _require_str_tuple(
+                syn_list, f"category_dimensions.{d_key}.synonyms.{c_val}", allow_empty=False
+            )
         category_dimensions[d_key] = CategoryDimensionConfig(
             name=d_key,
             table=tbl,
             column=col,
             description=str(d_map.get("description") or "").strip(),
+            values=fixed_values,
+            synonyms=dim_synonyms,
         )
 
     # 7. Restricted-Topic & Output-Restricted Rules

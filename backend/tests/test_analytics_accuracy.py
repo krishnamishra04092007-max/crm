@@ -102,18 +102,26 @@ class AnalyticsAccuracyTests(unittest.TestCase):
         self.assertNotIn("month to date (partial)", captured_ctx[0])
 
         # "last month" drops partial 2026-12-01 and returns 2026-11-01 (latest complete month)
-        captured_ctx.clear()
-        with patch("backend.query.pipeline.date", _Dec21Date), patch(
-            "backend.query.context.date", _Dec21Date
-        ), patch("backend.query.pipeline.ask_gemma_llm", side_effect=capturing_llm):
-            res_last = self.client.post(
-                "/api/copilot/ask",
-                headers=self._auth_headers("intern"),
-                json={"question": "What was revenue last month?"},
-            )
-        self.assertEqual(res_last.status_code, 200)
-        last_rows = res_last.json()["table"]["rows"]
-        self.assertEqual([r["sales_month"] for r in last_rows], ["2026-11-01"])
+        for last_q in (
+            "What was revenue last month?",
+            "what was last months sales",
+            "last month's sales",
+        ):
+            captured_ctx.clear()
+            with patch("backend.query.pipeline.date", _Dec21Date), patch(
+                "backend.query.context.date", _Dec21Date
+            ), patch("backend.query.pipeline.ask_gemma_llm", side_effect=capturing_llm):
+                res_last = self.client.post(
+                    "/api/copilot/ask",
+                    headers=self._auth_headers("intern"),
+                    json={"question": last_q},
+                )
+            self.assertEqual(res_last.status_code, 200)
+            last_rows = res_last.json()["table"]["rows"]
+            self.assertEqual([r["sales_month"] for r in last_rows], ["2026-11-01"], msg=last_q)
+
+        for phrase in ("previous months", "past month", "lastmonth", "last-month"):
+            self.assertEqual(parse_month_window(phrase), (1, True), msg=phrase)
 
         # "this month" returns current partial month 2026-12-01 labelled month to date (partial)
         captured_ctx.clear()
@@ -236,36 +244,79 @@ class AnalyticsAccuracyTests(unittest.TestCase):
         self.assertIn("?", sql)
         self.assertEqual(params, [malicious_cat, 3])
 
-        # 4. Filler-skipping candidate extraction & filler-only fallback to "none"
-        st_app, val_app, _ = detect_category_intent("last months sales in different appliances")
-        self.assertEqual(st_app, "unknown")
-        self.assertEqual(val_app, "appliances")
+        # 4. Synonym matching, ambiguous synonym tie ("appliances"), unknown category ("toys"), and filler-only fallback
+        st_app, val_app, tied_app = detect_category_intent("last months sales in different appliances")
+        self.assertEqual(st_app, "ambiguous")
+        self.assertIsNone(val_app)
+        self.assertEqual(set(tied_app), {"Home & Kitchen", "Smart Home & IoT"})
 
-        st_gad, val_gad, _ = detect_category_intent("sales for every type of gadgets")
-        self.assertEqual(st_gad, "unknown")
-        self.assertEqual(val_gad, "gadgets")
+        st_gad, val_gad, _ = detect_category_intent("gadgets sales last 3 months")
+        self.assertEqual(st_gad, "match")
+        self.assertEqual(val_gad, "Electronics")
+
+        st_cloth, val_cloth, _ = detect_category_intent("clothing revenue")
+        self.assertEqual(st_cloth, "match")
+        self.assertEqual(val_cloth, "Apparel")
 
         st_filler, val_filler, _ = detect_category_intent("sales for every type of products")
         self.assertEqual(st_filler, "none")
         self.assertIsNone(val_filler)
 
-        # Unknown category ("appliances") uses natural clarification + computed suggestions
-        async def fake_llm(**kwargs):
-            return "Should not be called for unknown category.", "mocked-llm"
+        # Synonym whose key is not a real category is ignored with a logged warning
+        from dataclasses import replace
+        from backend.domain.loader import get_domain_config
+        from backend.domain.schema import CategoryDimensionConfig
+        from backend.query.context import _get_category_synonyms
 
+        real_cfg = get_domain_config()
+        fake_dim = CategoryDimensionConfig(
+            name="product_category",
+            table=real_cfg.category_dimensions["product_category"].table,
+            column=real_cfg.category_dimensions["product_category"].column,
+            synonyms={"NonExistentCategory": ("foo",), "Electronics": ("gadgets",)},
+        )
+        fake_cfg = replace(real_cfg, category_dimensions={"product_category": fake_dim})
+        with patch("backend.query.context.get_domain_config", return_value=fake_cfg), self.assertLogs(
+            "backend.query.context", level="WARNING"
+        ) as log_cm:
+            resolved_syns = _get_category_synonyms("product_category", ["Electronics", "Apparel"])
+        self.assertEqual(resolved_syns, {"Electronics": ("gadgets",)})
+        self.assertTrue(any("NonExistentCategory" in msg for msg in log_cm.output))
+
+        # Ambiguous synonym ("appliances") lists ONLY the tied categories
+        async def fake_llm(**kwargs):
+            return "Should not be called for clarification.", "mocked-llm"
+
+        with patch("backend.query.pipeline.ask_gemma_llm", side_effect=fake_llm):
+            app_res = self.client.post(
+                "/api/copilot/ask",
+                headers=self._auth_headers("intern"),
+                json={"question": "Show last months sales in different appliances"},
+            )
+        self.assertEqual(app_res.status_code, 200)
+        app_body = app_res.json()
+        self.assertTrue(app_body["allowed"])
+        self.assertIsNone(app_body["table"])
+        self.assertIn("Home & Kitchen", app_body["answer"])
+        self.assertIn("Smart Home & IoT", app_body["answer"])
+        self.assertNotIn("Electronics", app_body["answer"])
+        self.assertNotIn("Apparel", app_body["answer"])
+
+        # Unknown category ("toys") lists all categories with NO "Closest match" suggestion
         with patch("backend.query.pipeline.ask_gemma_llm", side_effect=fake_llm):
             unk_res = self.client.post(
                 "/api/copilot/ask",
                 headers=self._auth_headers("intern"),
-                json={"question": "Show last months sales in different appliances"},
+                json={"question": "Show toys sales"},
             )
         self.assertEqual(unk_res.status_code, 200)
         unk_body = unk_res.json()
         self.assertTrue(unk_body["allowed"])
         self.assertIsNone(unk_body["table"])
-        self.assertIn('I don\'t have a category called "appliances".', unk_body["answer"])
+        self.assertIn('I don\'t have a category called "toys".', unk_body["answer"])
         self.assertIn("Electronics", unk_body["answer"])
         self.assertIn("Home & Kitchen", unk_body["answer"])
+        self.assertNotIn("Closest match", unk_body["answer"])
         self.assertIn("Which category", unk_body["answer"])
 
         # 5. Filtered category query + Output PEP across all 3 roles; no profit/cost columns for any role

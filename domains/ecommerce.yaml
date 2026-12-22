@@ -386,6 +386,15 @@ category_dimensions:
     table: ecom_categories
     column: name
     description: Catalog product category dimension
+    synonyms:
+      Apparel: [clothing, clothes, fashion, garments, jackets, shoes]
+      Beauty & Personal Care: [beauty, cosmetics, skincare, grooming, haircare]
+      Electronics: [gadgets, electronic devices, tech, electronic, audio, laptops, monitors, chargers]
+      Fitness & Outdoors: [sports, gym, outdoor, camping, workout, fitness]
+      Home & Kitchen: [appliances, kitchenware, coffee, espresso, blenders, home goods]
+      Office & Workspace: [desk, workspace, furniture, chairs, keyboards, ergonomic]
+      Smart Home & IoT: [smart devices, iot, sensors, smart plugs, routers, thermostats, cameras, appliances]
+      Travel & Luggage: [bags, luggage, suitcases, backpacks, travel gear]
   customer_segment:
     table: ecom_customers
     column: segment
