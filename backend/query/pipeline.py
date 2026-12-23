@@ -26,6 +26,7 @@ from .cache import (
 from .context import (
     build_deterministic_lookup_answer,
     build_projected_sql_with_params,
+    choose_chart_column,
     compute_table_facts,
     detect_category_intent,
     detect_forecast_intent,
@@ -97,6 +98,7 @@ def _ndjson_line(payload: dict[str, Any]) -> str:
 def _check_meta_gate(
     role: str, *, table_data: dict[str, Any] | None, hits: list[dict[str, Any]],
     operator_id: str | None, forecast: dict[str, Any] | None = None,
+    value_column: str | None = None, scope_label: str | None = None,
 ) -> tuple[dict[str, Any], bool]:
     meta_check = enforce_output_policy(
         role, {"allowed": True, "decision": "ALLOW", "answer": "", "table": table_data, "hits": hits},
@@ -105,7 +107,7 @@ def _check_meta_gate(
     if not meta_check.get("allowed") or meta_check.get("decision") != "ALLOW":
         attach_blocks_to_payload(meta_check)
         return meta_check, False
-    attach_blocks_to_payload(meta_check, forecast=forecast)
+    attach_blocks_to_payload(meta_check, forecast=forecast, value_column=value_column, scope_label=scope_label)
     return meta_check, True
 
 
@@ -134,6 +136,7 @@ def _finalize_allow_payload(
     steps: list[dict[str, Any]], table_data: dict[str, Any] | None, hits: list[dict[str, Any]],
     allowed_docs: list[str], embed_backend: str, llm_used: str, operator_id: str | None,
     provenance: dict[str, Any] | None = None, forecast: dict[str, Any] | None = None,
+    value_column: str | None = None, scope_label: str | None = None,
 ) -> tuple[dict[str, Any], bool]:
     payload: dict[str, Any] = {
         "allowed": True, "decision": "ALLOW", "audit_id": audit_id, "role": role,
@@ -144,7 +147,9 @@ def _finalize_allow_payload(
     if provenance is not None:
         payload["provenance"] = provenance
     checked = enforce_output_policy(role, payload, operator_id=operator_id, action="rag_ask")
-    return checked, attach_blocks_to_payload(checked, forecast=forecast)
+    return checked, attach_blocks_to_payload(
+        checked, forecast=forecast, value_column=value_column, scope_label=scope_label
+    )
 
 
 def _filter_partial_month_rows(
@@ -476,6 +481,7 @@ async def _run_pipeline(
                 horizon=horizon,
             )
 
+            fc_scope = cat_value if (cat_status == "match" and cat_value) else None
             if fc.get("insufficient_data"):
                 table_data = {
                     "query_id": metric.sql_template,
@@ -489,7 +495,8 @@ async def _run_pipeline(
                 ]
                 if emit_meta:
                     meta_check, meta_ok = _check_meta_gate(
-                        decision.role, table_data=table_data, hits=[], operator_id=operator_id
+                        decision.role, table_data=table_data, hits=[], operator_id=operator_id,
+                        value_column=metric.value_column, scope_label=fc_scope,
                     )
                     if not meta_ok:
                         yield ("final", meta_check)
@@ -532,6 +539,8 @@ async def _run_pipeline(
                     embed_backend=embed_backend,
                     llm_used=CHAT_MODEL,
                     operator_id=operator_id,
+                    value_column=metric.value_column,
+                    scope_label=fc_scope,
                 )
                 yield ("final", checked)
                 return
@@ -565,7 +574,8 @@ async def _run_pipeline(
             ]
             if emit_meta:
                 meta_check, meta_ok = _check_meta_gate(
-                    decision.role, table_data=table_data, hits=[], operator_id=operator_id, forecast=fc
+                    decision.role, table_data=table_data, hits=[], operator_id=operator_id, forecast=fc,
+                    value_column=metric.value_column, scope_label=fc_scope,
                 )
                 if not meta_ok:
                     yield ("final", meta_check)
@@ -697,6 +707,8 @@ async def _run_pipeline(
                 operator_id=operator_id,
                 provenance=build_provenance(table_data, [], num_check_status),
                 forecast=fc,
+                value_column=metric.value_column,
+                scope_label=fc_scope,
             )
             yield ("final", checked)
             return
@@ -773,9 +785,24 @@ async def _run_pipeline(
             {"label": f"load_{table_data['query_id']}", "status": "complete", "detail": f"{len(table_data['columns'])} projected columns"}
         )
 
+    non_fc_scope = cat_value if (cat_status == "match" and cat_value) else None
+    chart_col = (
+        choose_chart_column(
+            question,
+            [
+                c
+                for c in (table_data.get("columns") or [])
+                if not c.endswith("_id") and not c.endswith("_pct") and not c.startswith("prev_")
+            ],
+        )
+        if table_data
+        else None
+    )
+
     if emit_meta:
         meta_check, meta_ok = _check_meta_gate(
-            decision.role, table_data=table_data, hits=hits, operator_id=operator_id
+            decision.role, table_data=table_data, hits=hits, operator_id=operator_id,
+            value_column=chart_col, scope_label=non_fc_scope,
         )
         if not meta_ok:
             yield ("final", meta_check)
@@ -899,6 +926,8 @@ async def _run_pipeline(
         llm_used=llm_used,
         operator_id=operator_id,
         provenance=build_provenance(table_data, hits, num_check_status),
+        value_column=chart_col,
+        scope_label=non_fc_scope,
     )
     if blocks_ok and cache_key is not None and _should_cache_answer(
         question=question,

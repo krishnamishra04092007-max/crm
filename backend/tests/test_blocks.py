@@ -75,7 +75,7 @@ class BlocksTests(unittest.TestCase):
         }
         fc = {"insufficient_data": False, "forecast": [130000.0], "low": [110000.0], "high": [150000.0], "months_used": 3}
         blocks = build_blocks(table, forecast=fc, today=date(2026, 12, 22))
-        self.assertTrue(validate_blocks(blocks, table, today=date(2026, 12, 22)))
+        self.assertTrue(validate_blocks(blocks, table, forecast=fc, today=date(2026, 12, 22)))
 
         metrics = [b for b in blocks if b["type"] == "metric"]
         self.assertGreaterEqual(len(metrics), 3)
@@ -92,7 +92,7 @@ class BlocksTests(unittest.TestCase):
 
         notices = [b for b in blocks if b["type"] == "notice"]
         self.assertTrue(any("2026-12" in n["text"] for n in notices))
-        self.assertTrue(any("Forecast is an estimate" in n["text"] for n in notices))
+        self.assertTrue(any("Forecast is a trend estimate" in n["text"] for n in notices))
 
     def test_02_category_table_bar_chart_sorted_max_10(self) -> None:
         rows = [

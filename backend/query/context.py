@@ -606,6 +606,44 @@ def resolve_forecast_metric(
     return candidates[0]
 
 
+def choose_chart_column(question: str, numeric_cols: list[str]) -> str | None:
+    """Pick the numeric column most relevant to the question, or None for default."""
+    if not question or not numeric_cols:
+        return None
+    q_lower = question.lower()
+    cfg = get_domain_config()
+    best_col: str | None = None
+    best_score = 0
+
+    for m in cfg.forecast_metrics.values():
+        if m.value_column not in numeric_cols:
+            continue
+        for alias in (*m.aliases, m.label.lower(), m.id.lower()):
+            a_norm = alias.strip().lower()
+            if a_norm and re.search(rf"\b{re.escape(a_norm)}\b", q_lower):
+                score = len(a_norm.split()) + 1
+                if score > best_score:
+                    best_score = score
+                    best_col = m.value_column
+
+    for col in numeric_cols:
+        label = col.replace("_", " ").strip().lower()
+        candidates = {col.lower(), label}
+        if label.startswith("total "):
+            candidates.add(label[6:].strip())
+        if label.startswith("avg "):
+            candidates.add(label[4:].strip())
+            candidates.add("average " + label[4:].strip())
+        for cand in candidates:
+            if cand and re.search(rf"\b{re.escape(cand)}\b", q_lower):
+                score = len(cand.split())
+                if score > best_score:
+                    best_score = score
+                    best_col = col
+
+    return best_col
+
+
 def format_metric_value(col: str, val: float) -> str:
     return _format_fact_val(col, val)
 

@@ -160,7 +160,7 @@
           },
           {
             "detail": "9 months",
-            "label": "Total Total Revenue",
+            "label": "Total Revenue",
             "tone": "neutral",
             "type": "metric",
             "value": "$185,296.82"
@@ -213,7 +213,7 @@
                 ]
               }
             ],
-            "title": "Category Sales Summary",
+            "title": "Electronics \u00b7 Total Revenue",
             "type": "line_chart",
             "x": "sales_month",
             "y_format": "currency"
@@ -473,7 +473,7 @@
             },
             {
               "detail": "9 months",
-              "label": "Total Total Revenue",
+              "label": "Total Revenue",
               "tone": "neutral",
               "type": "metric",
               "value": "$185,296.82"
@@ -526,7 +526,7 @@
                   ]
                 }
               ],
-              "title": "Category Sales Summary",
+              "title": "Electronics \u00b7 Total Revenue",
               "type": "line_chart",
               "x": "sales_month",
               "y_format": "currency"
@@ -841,7 +841,7 @@
                 ]
               }
             ],
-            "title": "Public Catalog",
+            "title": "Home & Kitchen \u00b7 Base Price",
             "type": "bar_chart",
             "x": "sku",
             "y_format": "currency"
@@ -1822,7 +1822,7 @@
                 ]
               }
             ],
-            "title": "Public Catalog",
+            "title": "Base Price",
             "type": "bar_chart",
             "x": "sku",
             "y_format": "currency"
@@ -2801,7 +2801,7 @@
                   ]
                 }
               ],
-              "title": "Public Catalog",
+              "title": "Home & Kitchen \u00b7 Base Price",
               "type": "bar_chart",
               "x": "sku",
               "y_format": "currency"
@@ -3811,7 +3811,7 @@
                   ]
                 }
               ],
-              "title": "Public Catalog",
+              "title": "Base Price",
               "type": "bar_chart",
               "x": "sku",
               "y_format": "currency"
@@ -4819,7 +4819,7 @@
                 ]
               }
             ],
-            "title": "B2B CRM Deals Pipeline",
+            "title": "Value",
             "type": "bar_chart",
             "x": "title",
             "y_format": "currency"
@@ -5047,7 +5047,7 @@
                   ]
                 }
               ],
-              "title": "B2B CRM Deals Pipeline",
+              "title": "Value",
               "type": "bar_chart",
               "x": "title",
               "y_format": "currency"
@@ -5296,7 +5296,7 @@
           },
           {
             "detail": "8 months",
-            "label": "Total Total Revenue",
+            "label": "Total Revenue",
             "tone": "neutral",
             "type": "metric",
             "value": "$171,861.09"
@@ -5348,19 +5348,21 @@
                   },
                   {
                     "forecast": true,
+                    "high": 35505.45,
+                    "low": 24720.91,
                     "x": "2026-12",
                     "y": 30113.18
                   }
                 ]
               }
             ],
-            "title": "Category Revenue Forecast",
+            "title": "Electronics \u00b7 Total Revenue",
             "type": "line_chart",
             "x": "sales_month",
             "y_format": "currency"
           },
           {
-            "text": "Forecast is an estimate based on historical data.",
+            "text": "Forecast is a trend estimate from 8 complete months; treat it as indicative.",
             "tone": "info",
             "type": "notice"
           },
@@ -5579,7 +5581,7 @@
             },
             {
               "detail": "8 months",
-              "label": "Total Total Revenue",
+              "label": "Total Revenue",
               "tone": "neutral",
               "type": "metric",
               "value": "$171,861.09"
@@ -5631,19 +5633,21 @@
                     },
                     {
                       "forecast": true,
+                      "high": 35505.45,
+                      "low": 24720.91,
                       "x": "2026-12",
                       "y": 30113.18
                     }
                   ]
                 }
               ],
-              "title": "Category Revenue Forecast",
+              "title": "Electronics \u00b7 Total Revenue",
               "type": "line_chart",
               "x": "sales_month",
               "y_format": "currency"
             },
             {
-              "text": "Forecast is an estimate based on historical data.",
+              "text": "Forecast is a trend estimate from 8 complete months; treat it as indicative.",
               "tone": "info",
               "type": "notice"
             },
@@ -5961,7 +5965,7 @@
           },
           {
             "detail": "9 months",
-            "label": "Total Total Revenue",
+            "label": "Total Revenue",
             "tone": "neutral",
             "type": "metric",
             "value": "$185,296.82"
@@ -6014,7 +6018,7 @@
                 ]
               }
             ],
-            "title": "Category Sales Summary",
+            "title": "Electronics \u00b7 Total Revenue",
             "type": "line_chart",
             "x": "sales_month",
             "y_format": "currency"
@@ -6269,7 +6273,7 @@
             },
             {
               "detail": "9 months",
-              "label": "Total Total Revenue",
+              "label": "Total Revenue",
               "tone": "neutral",
               "type": "metric",
               "value": "$185,296.82"
@@ -6322,7 +6326,7 @@
                   ]
                 }
               ],
-              "title": "Category Sales Summary",
+              "title": "Electronics \u00b7 Total Revenue",
               "type": "line_chart",
               "x": "sales_month",
               "y_format": "currency"
@@ -6632,7 +6636,7 @@
                 ]
               }
             ],
-            "title": "Public Catalog",
+            "title": "Home & Kitchen \u00b7 Base Price",
             "type": "bar_chart",
             "x": "sku",
             "y_format": "currency"
@@ -7611,7 +7615,7 @@
                   ]
                 }
               ],
-              "title": "Public Catalog",
+              "title": "Home & Kitchen \u00b7 Base Price",
               "type": "bar_chart",
               "x": "sku",
               "y_format": "currency"
@@ -8763,7 +8767,7 @@
           },
           {
             "detail": "1 months",
-            "label": "Total Total Revenue",
+            "label": "Total Revenue",
             "tone": "neutral",
             "type": "metric",
             "value": "$32,644.77"
@@ -8853,7 +8857,7 @@
             },
             {
               "detail": "1 months",
-              "label": "Total Total Revenue",
+              "label": "Total Revenue",
               "tone": "neutral",
               "type": "metric",
               "value": "$32,644.77"
@@ -8965,7 +8969,7 @@
           },
           {
             "detail": "1 months",
-            "label": "Total Total Revenue",
+            "label": "Total Revenue",
             "tone": "neutral",
             "type": "metric",
             "value": "$32,644.77"
@@ -9053,7 +9057,7 @@
             },
             {
               "detail": "1 months",
-              "label": "Total Total Revenue",
+              "label": "Total Revenue",
               "tone": "neutral",
               "type": "metric",
               "value": "$32,644.77"
@@ -9169,7 +9173,7 @@
           },
           {
             "detail": "1 months",
-            "label": "Total Total Revenue",
+            "label": "Total Revenue",
             "tone": "neutral",
             "type": "metric",
             "value": "$32,644.77"
@@ -9261,7 +9265,7 @@
             },
             {
               "detail": "1 months",
-              "label": "Total Total Revenue",
+              "label": "Total Revenue",
               "tone": "neutral",
               "type": "metric",
               "value": "$32,644.77"
@@ -9501,7 +9505,7 @@
           },
           {
             "detail": "9 months",
-            "label": "Total Total Revenue",
+            "label": "Total Revenue",
             "tone": "neutral",
             "type": "metric",
             "value": "$185,296.82"
@@ -9554,7 +9558,7 @@
                 ]
               }
             ],
-            "title": "Category Sales Summary",
+            "title": "Electronics \u00b7 Total Revenue",
             "type": "line_chart",
             "x": "sales_month",
             "y_format": "currency"
@@ -9812,7 +9816,7 @@
             },
             {
               "detail": "9 months",
-              "label": "Total Total Revenue",
+              "label": "Total Revenue",
               "tone": "neutral",
               "type": "metric",
               "value": "$185,296.82"
@@ -9865,7 +9869,7 @@
                   ]
                 }
               ],
-              "title": "Category Sales Summary",
+              "title": "Electronics \u00b7 Total Revenue",
               "type": "line_chart",
               "x": "sales_month",
               "y_format": "currency"
@@ -10178,7 +10182,7 @@
                 ]
               }
             ],
-            "title": "Public Catalog",
+            "title": "Home & Kitchen \u00b7 Base Price",
             "type": "bar_chart",
             "x": "sku",
             "y_format": "currency"
@@ -10932,7 +10936,7 @@
                 ]
               }
             ],
-            "title": "Public Catalog",
+            "title": "Base Price",
             "type": "bar_chart",
             "x": "sku",
             "y_format": "currency"
@@ -11684,7 +11688,7 @@
                   ]
                 }
               ],
-              "title": "Public Catalog",
+              "title": "Home & Kitchen \u00b7 Base Price",
               "type": "bar_chart",
               "x": "sku",
               "y_format": "currency"
@@ -12464,7 +12468,7 @@
                   ]
                 }
               ],
-              "title": "Public Catalog",
+              "title": "Base Price",
               "type": "bar_chart",
               "x": "sku",
               "y_format": "currency"
@@ -13242,7 +13246,7 @@
                 ]
               }
             ],
-            "title": "B2B CRM Deals Pipeline",
+            "title": "Value",
             "type": "bar_chart",
             "x": "title",
             "y_format": "currency"
@@ -13468,7 +13472,7 @@
                   ]
                 }
               ],
-              "title": "B2B CRM Deals Pipeline",
+              "title": "Value",
               "type": "bar_chart",
               "x": "title",
               "y_format": "currency"
@@ -13715,7 +13719,7 @@
           },
           {
             "detail": "8 months",
-            "label": "Total Total Revenue",
+            "label": "Total Revenue",
             "tone": "neutral",
             "type": "metric",
             "value": "$171,861.09"
@@ -13767,19 +13771,21 @@
                   },
                   {
                     "forecast": true,
+                    "high": 35505.45,
+                    "low": 24720.91,
                     "x": "2026-12",
                     "y": 30113.18
                   }
                 ]
               }
             ],
-            "title": "Category Revenue Forecast",
+            "title": "Electronics \u00b7 Total Revenue",
             "type": "line_chart",
             "x": "sales_month",
             "y_format": "currency"
           },
           {
-            "text": "Forecast is an estimate based on historical data.",
+            "text": "Forecast is a trend estimate from 8 complete months; treat it as indicative.",
             "tone": "info",
             "type": "notice"
           },
@@ -13996,7 +14002,7 @@
             },
             {
               "detail": "8 months",
-              "label": "Total Total Revenue",
+              "label": "Total Revenue",
               "tone": "neutral",
               "type": "metric",
               "value": "$171,861.09"
@@ -14048,19 +14054,21 @@
                     },
                     {
                       "forecast": true,
+                      "high": 35505.45,
+                      "low": 24720.91,
                       "x": "2026-12",
                       "y": 30113.18
                     }
                   ]
                 }
               ],
-              "title": "Category Revenue Forecast",
+              "title": "Electronics \u00b7 Total Revenue",
               "type": "line_chart",
               "x": "sales_month",
               "y_format": "currency"
             },
             {
-              "text": "Forecast is an estimate based on historical data.",
+              "text": "Forecast is a trend estimate from 8 complete months; treat it as indicative.",
               "tone": "info",
               "type": "notice"
             },
@@ -14372,7 +14380,7 @@
           },
           {
             "detail": "9 months",
-            "label": "Total Total Revenue",
+            "label": "Total Revenue",
             "tone": "neutral",
             "type": "metric",
             "value": "$185,296.82"
@@ -14425,7 +14433,7 @@
                 ]
               }
             ],
-            "title": "Category Sales Summary",
+            "title": "Electronics \u00b7 Total Revenue",
             "type": "line_chart",
             "x": "sales_month",
             "y_format": "currency"
@@ -14678,7 +14686,7 @@
             },
             {
               "detail": "9 months",
-              "label": "Total Total Revenue",
+              "label": "Total Revenue",
               "tone": "neutral",
               "type": "metric",
               "value": "$185,296.82"
@@ -14731,7 +14739,7 @@
                   ]
                 }
               ],
-              "title": "Category Sales Summary",
+              "title": "Electronics \u00b7 Total Revenue",
               "type": "line_chart",
               "x": "sales_month",
               "y_format": "currency"
@@ -15039,7 +15047,7 @@
                 ]
               }
             ],
-            "title": "Public Catalog",
+            "title": "Home & Kitchen \u00b7 Base Price",
             "type": "bar_chart",
             "x": "sku",
             "y_format": "currency"
@@ -15791,7 +15799,7 @@
                   ]
                 }
               ],
-              "title": "Public Catalog",
+              "title": "Home & Kitchen \u00b7 Base Price",
               "type": "bar_chart",
               "x": "sku",
               "y_format": "currency"
@@ -16847,7 +16855,7 @@
           },
           {
             "detail": "9 months",
-            "label": "Total Total Revenue",
+            "label": "Total Revenue",
             "tone": "neutral",
             "type": "metric",
             "value": "$185,296.82"
@@ -16900,7 +16908,7 @@
                 ]
               }
             ],
-            "title": "Category Sales Summary",
+            "title": "Electronics \u00b7 Total Revenue",
             "type": "line_chart",
             "x": "sales_month",
             "y_format": "currency"
@@ -17162,7 +17170,7 @@
             },
             {
               "detail": "9 months",
-              "label": "Total Total Revenue",
+              "label": "Total Revenue",
               "tone": "neutral",
               "type": "metric",
               "value": "$185,296.82"
@@ -17215,7 +17223,7 @@
                   ]
                 }
               ],
-              "title": "Category Sales Summary",
+              "title": "Electronics \u00b7 Total Revenue",
               "type": "line_chart",
               "x": "sales_month",
               "y_format": "currency"
@@ -17532,7 +17540,7 @@
                 ]
               }
             ],
-            "title": "Public Catalog",
+            "title": "Home & Kitchen \u00b7 Base Price",
             "type": "bar_chart",
             "x": "sku",
             "y_format": "currency"
@@ -18590,7 +18598,7 @@
                 ]
               }
             ],
-            "title": "Public Catalog",
+            "title": "Base Price",
             "type": "bar_chart",
             "x": "sku",
             "y_format": "currency"
@@ -19646,7 +19654,7 @@
                   ]
                 }
               ],
-              "title": "Public Catalog",
+              "title": "Home & Kitchen \u00b7 Base Price",
               "type": "bar_chart",
               "x": "sku",
               "y_format": "currency"
@@ -20734,7 +20742,7 @@
                   ]
                 }
               ],
-              "title": "Public Catalog",
+              "title": "Base Price",
               "type": "bar_chart",
               "x": "sku",
               "y_format": "currency"
@@ -21820,7 +21828,7 @@
                 ]
               }
             ],
-            "title": "B2B CRM Deals Pipeline",
+            "title": "Value",
             "type": "bar_chart",
             "x": "title",
             "y_format": "currency"
@@ -22050,7 +22058,7 @@
                   ]
                 }
               ],
-              "title": "B2B CRM Deals Pipeline",
+              "title": "Value",
               "type": "bar_chart",
               "x": "title",
               "y_format": "currency"
@@ -22301,7 +22309,7 @@
           },
           {
             "detail": "8 months",
-            "label": "Total Total Revenue",
+            "label": "Total Revenue",
             "tone": "neutral",
             "type": "metric",
             "value": "$171,861.09"
@@ -22353,19 +22361,21 @@
                   },
                   {
                     "forecast": true,
+                    "high": 35505.45,
+                    "low": 24720.91,
                     "x": "2026-12",
                     "y": 30113.18
                   }
                 ]
               }
             ],
-            "title": "Category Revenue Forecast",
+            "title": "Electronics \u00b7 Total Revenue",
             "type": "line_chart",
             "x": "sales_month",
             "y_format": "currency"
           },
           {
-            "text": "Forecast is an estimate based on historical data.",
+            "text": "Forecast is a trend estimate from 8 complete months; treat it as indicative.",
             "tone": "info",
             "type": "notice"
           },
@@ -22586,7 +22596,7 @@
             },
             {
               "detail": "8 months",
-              "label": "Total Total Revenue",
+              "label": "Total Revenue",
               "tone": "neutral",
               "type": "metric",
               "value": "$171,861.09"
@@ -22638,19 +22648,21 @@
                     },
                     {
                       "forecast": true,
+                      "high": 35505.45,
+                      "low": 24720.91,
                       "x": "2026-12",
                       "y": 30113.18
                     }
                   ]
                 }
               ],
-              "title": "Category Revenue Forecast",
+              "title": "Electronics \u00b7 Total Revenue",
               "type": "line_chart",
               "x": "sales_month",
               "y_format": "currency"
             },
             {
-              "text": "Forecast is an estimate based on historical data.",
+              "text": "Forecast is a trend estimate from 8 complete months; treat it as indicative.",
               "tone": "info",
               "type": "notice"
             },
@@ -22974,7 +22986,7 @@
           },
           {
             "detail": "9 months",
-            "label": "Total Total Revenue",
+            "label": "Total Revenue",
             "tone": "neutral",
             "type": "metric",
             "value": "$185,296.82"
@@ -23027,7 +23039,7 @@
                 ]
               }
             ],
-            "title": "Category Sales Summary",
+            "title": "Electronics \u00b7 Total Revenue",
             "type": "line_chart",
             "x": "sales_month",
             "y_format": "currency"
@@ -23284,7 +23296,7 @@
             },
             {
               "detail": "9 months",
-              "label": "Total Total Revenue",
+              "label": "Total Revenue",
               "tone": "neutral",
               "type": "metric",
               "value": "$185,296.82"
@@ -23337,7 +23349,7 @@
                   ]
                 }
               ],
-              "title": "Category Sales Summary",
+              "title": "Electronics \u00b7 Total Revenue",
               "type": "line_chart",
               "x": "sales_month",
               "y_format": "currency"
@@ -23649,7 +23661,7 @@
                 ]
               }
             ],
-            "title": "Public Catalog",
+            "title": "Home & Kitchen \u00b7 Base Price",
             "type": "bar_chart",
             "x": "sku",
             "y_format": "currency"
@@ -24705,7 +24717,7 @@
                   ]
                 }
               ],
-              "title": "Public Catalog",
+              "title": "Home & Kitchen \u00b7 Base Price",
               "type": "bar_chart",
               "x": "sku",
               "y_format": "currency"
@@ -27272,7 +27284,7 @@
           },
           {
             "detail": "9 months",
-            "label": "Total Total Revenue",
+            "label": "Total Revenue",
             "tone": "neutral",
             "type": "metric",
             "value": "$185,296.82"
@@ -27325,7 +27337,7 @@
                 ]
               }
             ],
-            "title": "Category Sales Summary",
+            "title": "Electronics \u00b7 Total Revenue",
             "type": "line_chart",
             "x": "sales_month",
             "y_format": "currency"
@@ -27585,7 +27597,7 @@
             },
             {
               "detail": "9 months",
-              "label": "Total Total Revenue",
+              "label": "Total Revenue",
               "tone": "neutral",
               "type": "metric",
               "value": "$185,296.82"
@@ -27638,7 +27650,7 @@
                   ]
                 }
               ],
-              "title": "Category Sales Summary",
+              "title": "Electronics \u00b7 Total Revenue",
               "type": "line_chart",
               "x": "sales_month",
               "y_format": "currency"
@@ -27926,7 +27938,7 @@
           },
           {
             "detail": "9 months",
-            "label": "Total Total Revenue",
+            "label": "Total Revenue",
             "tone": "neutral",
             "type": "metric",
             "value": "$185,296.82"
@@ -27979,7 +27991,7 @@
                 ]
               }
             ],
-            "title": "Category Sales Summary",
+            "title": "Electronics \u00b7 Total Revenue",
             "type": "line_chart",
             "x": "sales_month",
             "y_format": "currency"
@@ -28237,7 +28249,7 @@
             },
             {
               "detail": "9 months",
-              "label": "Total Total Revenue",
+              "label": "Total Revenue",
               "tone": "neutral",
               "type": "metric",
               "value": "$185,296.82"
@@ -28290,7 +28302,7 @@
                   ]
                 }
               ],
-              "title": "Category Sales Summary",
+              "title": "Electronics \u00b7 Total Revenue",
               "type": "line_chart",
               "x": "sales_month",
               "y_format": "currency"
@@ -28582,7 +28594,7 @@
           },
           {
             "detail": "9 months",
-            "label": "Total Total Revenue",
+            "label": "Total Revenue",
             "tone": "neutral",
             "type": "metric",
             "value": "$185,296.82"
@@ -28635,7 +28647,7 @@
                 ]
               }
             ],
-            "title": "Category Sales Summary",
+            "title": "Electronics \u00b7 Total Revenue",
             "type": "line_chart",
             "x": "sales_month",
             "y_format": "currency"
@@ -28897,7 +28909,7 @@
             },
             {
               "detail": "9 months",
-              "label": "Total Total Revenue",
+              "label": "Total Revenue",
               "tone": "neutral",
               "type": "metric",
               "value": "$185,296.82"
@@ -28950,7 +28962,7 @@
                   ]
                 }
               ],
-              "title": "Category Sales Summary",
+              "title": "Electronics \u00b7 Total Revenue",
               "type": "line_chart",
               "x": "sales_month",
               "y_format": "currency"

@@ -3,11 +3,12 @@
 import React from "react";
 import { Database, Info, TrendingDown, TrendingUp } from "lucide-react";
 import {
+  Area,
   Bar,
   BarChart,
   CartesianGrid,
+  ComposedChart,
   Line,
-  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -33,6 +34,8 @@ export interface LineChartPoint {
   x: string;
   y: number;
   forecast?: boolean;
+  low?: number;
+  high?: number;
 }
 
 export interface LineChartBlockData {
@@ -202,17 +205,32 @@ function LineChartBlock({ block }: { block: LineChartBlockData }) {
   if (points.length < 3) return null;
 
   const hasForecast = points.some((p) => p.forecast);
+  const hasRangeBand = points.some((p) => p.forecast && typeof p.low === "number" && typeof p.high === "number");
   let lastActualIdx = -1;
   points.forEach((p, idx) => {
     if (!p.forecast) lastActualIdx = idx;
   });
 
-  const chartData = points.map((p, idx) => ({
-    x: p.x,
-    shortX: formatShortX(p.x),
-    actual: !p.forecast ? p.y : null,
-    forecast: p.forecast || idx === lastActualIdx ? p.y : null,
-  }));
+  const chartData = points.map((p, idx) => {
+    const hasPointRange = typeof p.low === "number" && typeof p.high === "number";
+    const isLastActual = idx === lastActualIdx;
+    return {
+      x: p.x,
+      shortX: formatShortX(p.x),
+      actual: !p.forecast ? p.y : null,
+      forecast: p.forecast || isLastActual ? p.y : null,
+      range:
+        hasRangeBand && p.forecast && hasPointRange
+          ? ([p.low, p.high] as [number, number])
+          : hasRangeBand && isLastActual
+          ? ([p.y, p.y] as [number, number])
+          : null,
+      isForecastPoint: Boolean(p.forecast),
+      yVal: p.y,
+      low: hasPointRange ? (p.low as number) : null,
+      high: hasPointRange ? (p.high as number) : null,
+    };
+  });
 
   const ariaDesc = `${block.title} line chart across ${points.length} periods${
     hasForecast ? " including forecast" : ""
@@ -226,16 +244,22 @@ function LineChartBlock({ block }: { block: LineChartBlockData }) {
     >
       <div className="flex items-center justify-between gap-2 mb-2">
         <span className="text-[11px] font-bold text-slate-700 truncate">{block.title}</span>
-        {hasForecast && (
-          <span className="text-[10px] font-medium text-amber-600 flex items-center gap-1 shrink-0">
-            <span className="inline-block w-3 border-t-2 border-dashed border-amber-400" />
-            Forecast
+        <div className="flex items-center gap-2.5 shrink-0 text-[10px] font-medium">
+          <span className="text-slate-600 flex items-center gap-1">
+            <span className="inline-block w-3 border-t-2 border-slate-900" />
+            Actual
           </span>
-        )}
+          {hasForecast && (
+            <span className="text-amber-600 flex items-center gap-1">
+              <span className="inline-block w-3 border-t-2 border-dashed border-amber-400" />
+              Forecast (estimate)
+            </span>
+          )}
+        </div>
       </div>
       <div className="w-full h-[180px]">
         <ResponsiveContainer width="100%" height="100%">
-          <LineChart data={chartData} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+          <ComposedChart data={chartData} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
             <XAxis dataKey="shortX" tick={{ fontSize: 10, fill: "#64748b" }} tickLine={false} axisLine={false} />
             <YAxis
@@ -246,10 +270,35 @@ function LineChartBlock({ block }: { block: LineChartBlockData }) {
               tickFormatter={(v) => formatAxisTick(Number(v), block.y_format)}
             />
             <Tooltip
-              contentStyle={{ fontSize: "11px", borderRadius: "8px", borderColor: "#e2e8f0" }}
-              formatter={(value) => formatYValue(Number(value), block.y_format)}
-              labelFormatter={(_, payload) => payload?.[0]?.payload?.x ?? ""}
+              content={({ active, payload }) => {
+                if (!active || !payload?.length) return null;
+                const row = payload[0]?.payload as (typeof chartData)[number] | undefined;
+                if (!row) return null;
+                const valStr = formatYValue(row.yVal, block.y_format);
+                const rangeStr =
+                  row.isForecastPoint && row.low !== null && row.high !== null
+                    ? ` · range ${formatYValue(row.low, block.y_format)} to ${formatYValue(row.high, block.y_format)}`
+                    : "";
+                return (
+                  <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 shadow-sm text-[11px]">
+                    <div className="font-semibold text-slate-800">{row.x}</div>
+                    <div className={row.isForecastPoint ? "text-amber-700" : "text-slate-700"}>
+                      {row.isForecastPoint ? `Forecast (est.): ${valStr}${rangeStr}` : `Actual: ${valStr}`}
+                    </div>
+                  </div>
+                );
+              }}
             />
+            {hasRangeBand && (
+              <Area
+                type="monotone"
+                dataKey="range"
+                stroke="none"
+                fill="#fef3c7"
+                fillOpacity={0.7}
+                connectNulls
+              />
+            )}
             <Line
               type="monotone"
               dataKey="actual"
@@ -263,7 +312,7 @@ function LineChartBlock({ block }: { block: LineChartBlockData }) {
               <Line
                 type="monotone"
                 dataKey="forecast"
-                name="Forecast"
+                name="Forecast (estimate)"
                 stroke="#f59e0b"
                 strokeWidth={2}
                 strokeDasharray="4 4"
@@ -271,7 +320,7 @@ function LineChartBlock({ block }: { block: LineChartBlockData }) {
                 connectNulls
               />
             )}
-          </LineChart>
+          </ComposedChart>
         </ResponsiveContainer>
       </div>
     </div>

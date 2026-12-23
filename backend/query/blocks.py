@@ -73,6 +73,8 @@ def build_blocks(
     table_data: dict[str, Any] | None,
     forecast: dict[str, Any] | None = None,
     *,
+    value_column: str | None = None,
+    scope_label: str | None = None,
     today: date | None = None,
 ) -> list[dict[str, Any]]:
     """Build structured UI blocks strictly from PDP-projected table_data."""
@@ -82,9 +84,6 @@ def build_blocks(
     rows = list(table_data.get("rows") or [])
     if not columns or not rows:
         return []
-
-    qid = str(table_data.get("query_id") or "")
-    title = str(table_data.get("title") or _human_col_label(qid) or "Results").strip()
 
     # Determine time column using the same domain config / fallback rule as compute_structured_table_facts
     raw_structured = compute_structured_table_facts(table_data, today=today)
@@ -103,15 +102,17 @@ def build_blocks(
         ]
 
     numeric_cols: list[str] = structured["numeric_cols"]
-    primary_col = _pick_primary_col(numeric_cols)
+    primary_col = value_column if (value_column and value_column in numeric_cols) else _pick_primary_col(numeric_cols)
     primary_metric = next((m for m in structured["metrics"] if m["column"] == primary_col), None)
+    col_label = _human_col_label(primary_col)
+    clean_scope = scope_label.strip() if isinstance(scope_label, str) and scope_label.strip() else None
+    chart_title = f"{clean_scope} · {col_label}" if clean_scope else col_label
 
     blocks: list[dict[str, Any]] = []
     notices: list[dict[str, Any]] = []
 
     # 1. Metric cards (derived from shared compute_structured_table_facts)
     if primary_metric:
-        col_label = _human_col_label(primary_col)
         blocks.append(
             {
                 "type": "metric",
@@ -145,8 +146,14 @@ def build_blocks(
                     "tone": "up",
                 }
             )
-            agg_label = f"Average {col_label}" if primary_metric["is_avg_like"] else f"Total {col_label}"
-            agg_val = primary_metric["avg_val"] if primary_metric["is_avg_like"] else primary_metric["total_val"]
+            if primary_metric["is_avg_like"]:
+                avg_base = re.sub(r"^(?:Avg|Average)\s+", "", col_label, flags=re.I)
+                agg_label = f"Average {avg_base}"
+                agg_val = primary_metric["avg_val"]
+            else:
+                total_base = re.sub(r"^Total\s+", "", col_label, flags=re.I)
+                agg_label = f"Total {total_base}"
+                agg_val = primary_metric["total_val"]
             blocks.append(
                 {
                     "type": "metric",
@@ -158,6 +165,7 @@ def build_blocks(
             )
 
     # 2. Line chart for time-series tables (>= 3 points, max 24 points; exclude partial month)
+    chart_has_forecast = False
     if time_col and primary_metric:
         ordered_months: list[str] = structured["ordered_months"]
         by_month: dict[str, dict[str, float]] = structured["by_month"]
@@ -182,36 +190,42 @@ def build_blocks(
             }
             for m in chart_months
         ]
-        for fr in fc_rows:
+        fc_lows = list((forecast or {}).get("low") or [])
+        fc_highs = list((forecast or {}).get("high") or [])
+        for idx, fr in enumerate(fc_rows):
             raw_m = str(fr.get(time_col) or "")
             label_m = raw_m.replace(" (forecast)", "").strip()[:7]
             val = fr.get(primary_col)
             if label_m and isinstance(val, (int, float)) and not isinstance(val, bool):
-                points.append(
-                    {
-                        "x": label_m,
-                        "y": round(float(val), 2),
-                        "forecast": True,
-                    }
-                )
+                pt: dict[str, Any] = {
+                    "x": label_m,
+                    "y": round(float(val), 2),
+                    "forecast": True,
+                }
+                if idx < len(fc_lows) and idx < len(fc_highs):
+                    pt["low"] = round(float(fc_lows[idx]), 2)
+                    pt["high"] = round(float(fc_highs[idx]), 2)
+                points.append(pt)
 
         if len(points) >= 3:
+            chart_has_forecast = any(p.get("forecast") for p in points)
             blocks.append(
                 {
                     "type": "line_chart",
-                    "title": title,
+                    "title": chart_title,
                     "x": time_col,
                     "series": [{"name": primary_col, "points": points[-24:]}],
                     "y_format": _infer_y_format(primary_col),
                 }
             )
 
-    if forecast and not forecast.get("insufficient_data"):
+    if chart_has_forecast and forecast and not forecast.get("insufficient_data"):
+        months_used = int(forecast.get("months_used") or 0)
         notices.append(
             {
                 "type": "notice",
                 "tone": "info",
-                "text": "Forecast is an estimate based on historical data.",
+                "text": f"Forecast is a trend estimate from {months_used} complete months; treat it as indicative.",
             }
         )
 
@@ -225,7 +239,7 @@ def build_blocks(
         blocks.append(
             {
                 "type": "bar_chart",
-                "title": f"{title} by Category",
+                "title": chart_title,
                 "x": "category_name",
                 "series": [{"name": primary_col, "points": bar_points}],
                 "y_format": _infer_y_format(primary_col),
@@ -254,7 +268,7 @@ def build_blocks(
                 blocks.append(
                     {
                         "type": "bar_chart",
-                        "title": title,
+                        "title": chart_title,
                         "x": cat_col,
                         "series": [
                             {
@@ -305,6 +319,7 @@ def validate_blocks(
     blocks: list[dict[str, Any]],
     table_data: dict[str, Any] | None,
     *,
+    forecast: dict[str, Any] | None = None,
     today: date | None = None,
 ) -> bool:
     """Validate that every block uses only projected columns and table-derived values."""
@@ -368,7 +383,15 @@ def validate_blocks(
                                 agg[k] = agg.get(k, 0.0) + float(v)
                         allowed_nums.extend(agg.values())
 
-        allowed_col_labels = {_human_col_label(c).lower() for c in allowed_cols}
+        allowed_col_labels: set[str] = set()
+        for c in allowed_cols:
+            lbl = _human_col_label(c).lower()
+            allowed_col_labels.add(lbl)
+            allowed_col_labels.add(re.sub(r"^total\s+", "", lbl, flags=re.I))
+            allowed_col_labels.add(re.sub(r"^(?:avg|average)\s+", "", lbl, flags=re.I))
+
+        fc_lows = list((forecast or {}).get("low") or [])
+        fc_highs = list((forecast or {}).get("high") or [])
 
         for b in blocks:
             if not isinstance(b, dict):
@@ -387,12 +410,30 @@ def validate_blocks(
                 for s in b.get("series") or []:
                     if s.get("name") not in allowed_cols:
                         return False
+                    fc_idx = 0
                     for pt in s.get("points") or []:
                         if str(pt.get("x") or "") not in allowed_labels:
                             return False
                         y_val = pt.get("y")
                         if not isinstance(y_val, (int, float)) or not _float_in_set(float(y_val), allowed_nums):
                             return False
+                        has_low = "low" in pt
+                        has_high = "high" in pt
+                        if has_low or has_high:
+                            if not pt.get("forecast") or not forecast or not (has_low and has_high):
+                                return False
+                            if fc_idx >= len(fc_lows) or fc_idx >= len(fc_highs):
+                                return False
+                            low_val = pt.get("low")
+                            high_val = pt.get("high")
+                            if not isinstance(low_val, (int, float)) or not isinstance(high_val, (int, float)):
+                                return False
+                            if not _float_in_set(float(low_val), [float(fc_lows[fc_idx])]):
+                                return False
+                            if not _float_in_set(float(high_val), [float(fc_highs[fc_idx])]):
+                                return False
+                        if pt.get("forecast"):
+                            fc_idx += 1
             elif btype == "metric":
                 label = str(b.get("label") or "").lower()
                 # Check that any column referenced in label is an allowed column
@@ -420,6 +461,8 @@ def attach_blocks_to_payload(
     payload: dict[str, Any],
     *,
     forecast: dict[str, Any] | None = None,
+    value_column: str | None = None,
+    scope_label: str | None = None,
     today: date | None = None,
 ) -> bool:
     """Attach validated blocks to an Output-PEP-approved ALLOW payload; return False if validation failed."""
@@ -431,8 +474,14 @@ def attach_blocks_to_payload(
     if not table_data or not isinstance(table_data, dict) or not table_data.get("rows"):
         payload["blocks"] = []
         return True
-    blocks = build_blocks(table_data, forecast=forecast, today=today)
-    if not validate_blocks(blocks, table_data, today=today):
+    blocks = build_blocks(
+        table_data,
+        forecast=forecast,
+        value_column=value_column,
+        scope_label=scope_label,
+        today=today,
+    )
+    if not validate_blocks(blocks, table_data, forecast=forecast, today=today):
         logger.warning("Built blocks failed validation for query_id=%r; falling back to empty blocks.", table_data.get("query_id"))
         payload["blocks"] = []
         return False
