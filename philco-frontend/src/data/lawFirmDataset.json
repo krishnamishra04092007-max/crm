@@ -1,0 +1,705 @@
+{
+  "metadata": {
+    "name": "Philco India Legal Practice Benchmark & Operations Dataset",
+    "version": "2026.5-IN",
+    "defaultCurrency": "INR",
+    "supportedCurrencies": ["INR", "USD"],
+    "usdToInrRate": 85,
+    "sources": [
+      "Clio Legal Trends Report Benchmarks (Utilization, Realization, Collection, Lockup)",
+      "Indian Corporate & Litigation Practice Schema (Practice Areas, Clients, Matters, Billing Rates, Tasks)"
+    ],
+    "benchmarks": {
+      "industryUtilizationRate": 0.32,
+      "firmUtilizationRate": 0.42,
+      "realizationRate": 0.90,
+      "collectionRate": 0.92,
+      "effectiveCaptureRate": 0.348,
+      "avgLockupDays": 84,
+      "dailyBillableHoursAvg": 3.4
+    }
+  },
+  "practice_areas": [
+    {
+      "id": "PA-001",
+      "name": "Corporate, M&A & PE",
+      "description": "Mergers, NCLT schemes, venture financings, SEBI governance, FEMA structuring, and commercial contracts.",
+      "billingModel": "Hourly / Milestone",
+      "headcount": 48,
+      "monthlyTargetHours": 1800
+    },
+    {
+      "id": "PA-002",
+      "name": "Dispute Resolution & Litigation",
+      "description": "High Court commercial suits, Supreme Court SLPs, domestic/SIAC arbitrations, and discovery review.",
+      "billingModel": "Hourly / Retainer",
+      "headcount": 62,
+      "monthlyTargetHours": 2600
+    },
+    {
+      "id": "PA-003",
+      "name": "Regulatory & CCI Compliance",
+      "description": "CCI combination filings, DPDPA data governance, ethical walls, and Bar Council / CLE compliance.",
+      "billingModel": "Retainer / Fixed Fee",
+      "headcount": 18,
+      "monthlyTargetHours": 640
+    },
+    {
+      "id": "PA-004",
+      "name": "Intellectual Property",
+      "description": "Indian Patent Office prosecution, trademark clearance, technology licensing, and IP diligence.",
+      "billingModel": "Hourly / Fixed Milestone",
+      "headcount": 14,
+      "monthlyTargetHours": 520
+    }
+  ],
+  "billing_rates": [
+    { "id": "RT-01", "practiceAreaId": "PA-001", "practice": "Corporate, M&A & PE", "seniority": "Partner", "roleTitle": "Managing / Equity Partner", "hourlyRateUsd": 500, "hourlyRateInr": 42500 },
+    { "id": "RT-02", "practiceAreaId": "PA-001", "practice": "Corporate, M&A & PE", "seniority": "Senior Associate", "roleTitle": "Corporate Senior Associate", "hourlyRateUsd": 260, "hourlyRateInr": 22100 },
+    { "id": "RT-03", "practiceAreaId": "PA-002", "practice": "Litigation", "seniority": "Partner", "roleTitle": "Lead Litigation Partner", "hourlyRateUsd": 520, "hourlyRateInr": 44200 },
+    { "id": "RT-04", "practiceAreaId": "PA-002", "practice": "Litigation", "seniority": "Associate", "roleTitle": "Litigation Associate", "hourlyRateUsd": 180, "hourlyRateInr": 15300 },
+    { "id": "RT-05", "practiceAreaId": "PA-003", "practice": "Regulatory", "seniority": "Counsel", "roleTitle": "Competition & Regulatory Counsel", "hourlyRateUsd": 320, "hourlyRateInr": 27200 },
+    { "id": "RT-06", "practiceAreaId": "PA-002", "practice": "All Practice", "seniority": "Paralegal", "roleTitle": "Senior Paralegal", "hourlyRateUsd": 95, "hourlyRateInr": 8075 },
+    { "id": "RT-07", "practiceAreaId": "PA-002", "practice": "Task Team 1", "seniority": "Intern", "roleTitle": "Legal Intern", "hourlyRateUsd": 45, "hourlyRateInr": 3825 }
+  ],
+  "clients": [
+    {
+      "id": "CL-101",
+      "name": "BharatGrid Tech Pvt. Ltd.",
+      "industry": "Enterprise Cloud & FinTech",
+      "leadPartner": "Mara Vance",
+      "office": "Bengaluru",
+      "status": "Active",
+      "retainerUsd": 125000,
+      "billedYtdUsd": 318400,
+      "openMatters": 2
+    },
+    {
+      "id": "CL-102",
+      "name": "Deccan Precision Engineering Ltd.",
+      "industry": "Industrial Manufacturing",
+      "leadPartner": "Arjun Deshmukh",
+      "office": "Mumbai",
+      "status": "Active",
+      "retainerUsd": 150000,
+      "billedYtdUsd": 412000,
+      "openMatters": 2
+    },
+    {
+      "id": "CL-103",
+      "name": "Indus BioSciences Pvt. Ltd.",
+      "industry": "Pharmaceuticals & Biotech",
+      "leadPartner": "Mara Vance",
+      "office": "Hyderabad",
+      "status": "Active",
+      "retainerUsd": 95000,
+      "billedYtdUsd": 214500,
+      "openMatters": 1
+    },
+    {
+      "id": "CL-104",
+      "name": "Narmada Port & Logistics Ltd.",
+      "industry": "Ports & Supply Chain",
+      "leadPartner": "Rohan Kulkarni",
+      "office": "Mumbai",
+      "status": "Active",
+      "retainerUsd": 80000,
+      "billedYtdUsd": 164200,
+      "openMatters": 1
+    },
+    {
+      "id": "CL-105",
+      "name": "Vindhya Financial Holdings Ltd.",
+      "industry": "NBFC & Capital Markets",
+      "leadPartner": "Arjun Deshmukh",
+      "office": "New Delhi",
+      "status": "Active",
+      "retainerUsd": 110000,
+      "billedYtdUsd": 286900,
+      "openMatters": 1
+    },
+    {
+      "id": "CL-106",
+      "name": "Garuda Aero Systems Pvt. Ltd.",
+      "industry": "Aerospace & Defence",
+      "leadPartner": "Meera Nair",
+      "office": "Chennai",
+      "status": "Review",
+      "retainerUsd": 140000,
+      "billedYtdUsd": 359000,
+      "openMatters": 1
+    }
+  ],
+  "matters": [
+    {
+      "id": "MTR-501",
+      "clientId": "CL-101",
+      "clientName": "BharatGrid Tech Pvt. Ltd.",
+      "practiceAreaId": "PA-001",
+      "practice": "Corporate, M&A & PE",
+      "name": "Project Sahyadri: Series B & FEMA Filings",
+      "lead": "Mara Vance",
+      "office": "Bengaluru",
+      "openDate": "2026-01-15",
+      "status": "Open",
+      "budgetCapUsd": 175000,
+      "wipUsd": 128400
+    },
+    {
+      "id": "MTR-502",
+      "clientId": "CL-105",
+      "clientName": "Vindhya Financial Holdings Ltd.",
+      "practiceAreaId": "PA-002",
+      "practice": "Litigation",
+      "name": "Vindhya v. Apex — Bombay HC Commercial Suit",
+      "lead": "Arjun Deshmukh",
+      "office": "Mumbai",
+      "openDate": "2026-02-10",
+      "status": "Discovery",
+      "budgetCapUsd": 220000,
+      "wipUsd": 164800
+    },
+    {
+      "id": "MTR-503",
+      "clientId": "CL-102",
+      "clientName": "Deccan Precision Engineering Ltd.",
+      "practiceAreaId": "PA-002",
+      "practice": "Litigation",
+      "name": "Deccan Precision — Order VII Rule 11 Application",
+      "lead": "Arjun Deshmukh",
+      "office": "New Delhi",
+      "openDate": "2026-04-03",
+      "status": "Briefing",
+      "budgetCapUsd": 140000,
+      "wipUsd": 96200
+    },
+    {
+      "id": "MTR-504",
+      "clientId": "CL-104",
+      "clientName": "Narmada Port & Logistics Ltd.",
+      "practiceAreaId": "PA-001",
+      "practice": "Corporate, M&A & PE",
+      "name": "Narmada Coastal Terminal Acquisition #519",
+      "lead": "Rohan Kulkarni",
+      "office": "Mumbai",
+      "openDate": "2026-06-18",
+      "status": "Closing",
+      "budgetCapUsd": 160000,
+      "wipUsd": 142500
+    },
+    {
+      "id": "MTR-505",
+      "clientId": "CL-103",
+      "clientName": "Indus BioSciences Pvt. Ltd.",
+      "practiceAreaId": "PA-001",
+      "practice": "Corporate, M&A & PE",
+      "name": "Indus Bio Series C SHA & Share Subscription",
+      "lead": "Mara Vance",
+      "office": "Hyderabad",
+      "openDate": "2026-08-05",
+      "status": "Negotiation",
+      "budgetCapUsd": 95000,
+      "wipUsd": 68400
+    },
+    {
+      "id": "MTR-506",
+      "clientId": "CL-102",
+      "clientName": "Deccan Precision Engineering Ltd.",
+      "practiceAreaId": "PA-003",
+      "practice": "Regulatory",
+      "name": "CCI Combination Form I Notice #714",
+      "lead": "Kavita Sharma",
+      "office": "New Delhi",
+      "openDate": "2026-08-22",
+      "status": "Filed",
+      "budgetCapUsd": 115000,
+      "wipUsd": 109000
+    },
+    {
+      "id": "MTR-507",
+      "clientId": "CL-106",
+      "clientName": "Garuda Aero Systems Pvt. Ltd.",
+      "practiceAreaId": "PA-002",
+      "practice": "Litigation",
+      "name": "SIAC / Delhi HC Section 9 Interim Relief",
+      "lead": "Meera Nair",
+      "office": "Chennai",
+      "openDate": "2026-07-11",
+      "status": "Filed",
+      "budgetCapUsd": 130000,
+      "wipUsd": 124600
+    },
+    {
+      "id": "MTR-508",
+      "clientId": "CL-101",
+      "clientName": "BharatGrid Tech Pvt. Ltd.",
+      "practiceAreaId": "PA-004",
+      "practice": "Intellectual Property",
+      "name": "Payment Switch Patent & DPDPA Audit",
+      "lead": "Priya Shah",
+      "office": "Bengaluru",
+      "openDate": "2026-09-09",
+      "status": "Open",
+      "budgetCapUsd": 85000,
+      "wipUsd": 41200
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T-101",
+      "team": "Task Team 1",
+      "matterId": "MTR-502",
+      "matter": "Onboarding · M-2026-01",
+      "title": "Workstation & Conflict Check Setup",
+      "practice": "litigation",
+      "status": "filed",
+      "owner": "Task Team 1",
+      "assignee": "Ian Patel",
+      "office": "Mumbai",
+      "hue": 210,
+      "placedMinutesAgo": 420,
+      "hoursLogged": 1.5,
+      "hourlyRateUsd": 45,
+      "due": "Day 1 · 12:00 PM IST",
+      "summary": "Configure SSO, hardware MFA token, encrypted document management access, and initial conflict-database profile.",
+      "steps": [
+        "Sign in to the firm SSO portal and enroll your authenticator token.",
+        "Confirm read/write access to the Task Team 1 Document Vault.",
+        "Complete your initial conflict-screening intake form in the portal.",
+        "Verify your office extension and supervisor routing in the India directory."
+      ],
+      "resources": ["SSO Portal -> /sso", "Security Standard (Doc #SEC-04)", "IT Desk Ext. 4100"],
+      "reviewer": "Team 1 Lead (Nariman Point Chambers)"
+    },
+    {
+      "id": "T-102",
+      "team": "Task Team 1",
+      "matterId": "MTR-501",
+      "matter": "Compliance · M-2026-04",
+      "title": "Confidentiality & NDA Filing",
+      "practice": "corporate",
+      "status": "in_review",
+      "owner": "Task Team 1",
+      "assignee": "Ian Patel",
+      "office": "Bengaluru",
+      "hue": 185,
+      "placedMinutesAgo": 95,
+      "hoursLogged": 1.0,
+      "hourlyRateUsd": 45,
+      "due": "Day 1 · 5:00 PM IST",
+      "summary": "Review and countersign the client confidentiality, DPDPA ethical wall, and clean-desk acknowledgment.",
+      "steps": [
+        "Download Packet NDA-2026 from the Task Team 1 Forms repository.",
+        "Complete the prior-engagement & conflict disclosure (enter \"None\" if N/A).",
+        "E-sign with your firm credential and upload to the Compliance Vault."
+      ],
+      "resources": ["Forms Vault -> /team-1/forms/NDA-2026", "Conflict Check Protocol (Doc #CMP-02)"],
+      "reviewer": "Compliance Desk · Auto-verified on upload"
+    },
+    {
+      "id": "T-103",
+      "team": "Task Team 1",
+      "matterId": "MTR-502",
+      "matter": "Vindhya v. Apex · Bombay HC",
+      "title": "Discovery Document Review Brief",
+      "practice": "litigation",
+      "status": "in_progress",
+      "owner": "Task Team 1",
+      "assignee": "Ian Patel",
+      "office": "Mumbai",
+      "hue": 220,
+      "placedMinutesAgo": 45,
+      "hoursLogged": 4.5,
+      "hourlyRateUsd": 45,
+      "due": "Day 3 · 4:00 PM IST",
+      "summary": "Prepare a structured 2-page privilege & issue summary from Exhibit Binder #T1-09 using Memo Template M-04.",
+      "steps": [
+        "Open Exhibit Binder #T1-09 inside the Task Team 1 Document Vault.",
+        "Apply Memo Template M-04 — keep Bates-stamp citations and Section 126 BSA privilege tags exact.",
+        "Flag missing execution dates, unstamped schedules, and stamp-duty notes in the summary table.",
+        "Save draft as YYYY-MM-DD_T103_Brief_[Initials].docx in the Review Queue."
+      ],
+      "resources": ["Exhibit Binder #T1-09", "Memo Template M-04", "Privilege Tagging Guide (#T1-STD)"],
+      "reviewer": "Senior Associate · Litigation"
+    },
+    {
+      "id": "T-104",
+      "team": "Task Team 1",
+      "matterId": "MTR-502",
+      "matter": "Internal · Weekly Log",
+      "title": "Weekly Time & Status Log",
+      "practice": "litigation",
+      "status": "assigned",
+      "owner": "Task Team 1",
+      "assignee": "Ian Patel",
+      "office": "New Delhi",
+      "hue": 165,
+      "placedMinutesAgo": 25,
+      "hoursLogged": 0.5,
+      "hourlyRateUsd": 45,
+      "due": "Friday · 3:00 PM IST",
+      "summary": "Record completed task deliverables, time increments (0.1h), and open blockers in the Friday practice tracker.",
+      "steps": [
+        "Open the Task Team 1 Time & Status Log before 2:30 PM IST on Friday.",
+        "Tag every entry with its Task ID and Matter Code in 6-minute (0.1h) increments.",
+        "Note any pending document requests so your supervising associate can unblock them."
+      ],
+      "resources": ["Weekly Log -> /team-1/time-log", "Time Narrative Guide (Doc #T1-08)"],
+      "reviewer": "Supervising Manager · Team 1"
+    },
+    {
+      "id": "T-105",
+      "team": "Task Team 1",
+      "matterId": "MTR-503",
+      "matter": "Deccan Precision · #312",
+      "title": "SCC & High Court Citation Check",
+      "practice": "litigation",
+      "status": "in_progress",
+      "owner": "Task Team 1",
+      "assignee": "Ian Patel",
+      "office": "New Delhi",
+      "hue": 200,
+      "placedMinutesAgo": 180,
+      "hoursLogged": 3.2,
+      "hourlyRateUsd": 45,
+      "due": "Thursday · 5:00 PM IST",
+      "summary": "Verify SCC/AIR pinpoint citations, Constitution Bench treatment, and High Court formatting for the Order VII Rule 11 draft.",
+      "steps": [
+        "Pull Draft Application v3 from the Team 1 Briefs folder.",
+        "Run each precedent through SCC Online / Manupatra for overruled or distinguished status.",
+        "Confirm paragraph pinpoint numbers against PDF judgments in Vault #C-14.",
+        "Log verified authorities in the Table of Cases appendix."
+      ],
+      "resources": ["Briefs Folder -> /team-1/motions/v3", "India Citation Stylebook (Doc #LIB-02)"],
+      "reviewer": "Litigation Counsel · Team 1"
+    },
+    {
+      "id": "T-106",
+      "team": "Task Team 1",
+      "matterId": "MTR-504",
+      "matter": "Narmada Port Merger · #519",
+      "title": "Closing Bible & RoC Index Compilation",
+      "practice": "corporate",
+      "status": "assigned",
+      "owner": "Task Team 1",
+      "assignee": "Ian Patel",
+      "office": "Mumbai",
+      "hue": 145,
+      "placedMinutesAgo": 310,
+      "hoursLogged": 2.0,
+      "hourlyRateUsd": 45,
+      "due": "Next Monday · 11:00 AM IST",
+      "summary": "Assemble and cross-check executed signature pages, board resolutions, and RoC Form MGT-14 checklist for Transaction #519.",
+      "steps": [
+        "Export the Closing Checklist v7 from the Corporate Deal Room.",
+        "Match each executed PDF signature packet against Schedule A.",
+        "Mark outstanding franking/stamp-duty certificates as \"Pending Execution\" in redline."
+      ],
+      "resources": ["Deal Room #519", "Closing Binder Standard (Doc #CORP-11)"],
+      "reviewer": "Corporate Associate · Team 1"
+    },
+    {
+      "id": "HR-101",
+      "team": "HR Operations",
+      "matterId": "MTR-506",
+      "matter": "Compliance · Bar Council & CLE",
+      "title": "Bar Council Enrollment & AOR Audit",
+      "practice": "hr",
+      "status": "in_review",
+      "owner": "HR Desk",
+      "assignee": "Hannah Reed",
+      "office": "Mumbai",
+      "hue": 35,
+      "placedMinutesAgo": 540,
+      "hoursLogged": 3.5,
+      "hourlyRateUsd": 95,
+      "due": "Oct 30 · 5:00 PM IST",
+      "summary": "Verify active State Bar Council sanad certificates, AIBE clearances, and annual ethics credits across associate rosters.",
+      "steps": [
+        "Cross-check State Bar Council renewal dates in the HR Compliance Ledger.",
+        "Send 14-day reminders to associates with pending compliance declarations.",
+        "Archive verified good-standing certificates for Q4 audit."
+      ],
+      "resources": ["HR Compliance Ledger", "Bar Policy Sec. 7.4"],
+      "reviewer": "Director of People Operations"
+    },
+    {
+      "id": "HR-102",
+      "team": "HR Operations",
+      "matterId": "MTR-501",
+      "matter": "Cohort · Fall 2026 India",
+      "title": "Cohort Onboarding & Conflict Sign-Off",
+      "practice": "hr",
+      "status": "approved",
+      "owner": "HR Desk",
+      "assignee": "Hannah Reed",
+      "office": "Bengaluru",
+      "hue": 48,
+      "placedMinutesAgo": 720,
+      "hoursLogged": 2.8,
+      "hourlyRateUsd": 95,
+      "due": "Completed · Oct 14",
+      "summary": "Verify university IDs, PAN/Aadhaar KYC status, signed NDA-2026 packets, and ethical-wall clearances for the incoming intern cohort.",
+      "steps": [
+        "Confirm all 4 Task Team 1 interns have verified KYC records on file.",
+        "Match NDA-2026 upload hashes with Compliance Vault records.",
+        "Confirm ethical-wall clearance notice sent to Practice Leads."
+      ],
+      "resources": ["Compliance Vault -> /hr/onboarding-2026", "Verification Checklist (HR-09)"],
+      "reviewer": "HR Operations Lead"
+    },
+    {
+      "id": "T-201",
+      "team": "Task Team 2",
+      "matterId": "MTR-501",
+      "matter": "Retainer Ledger · Q4",
+      "title": "Q4 Strategic Account & WIP Audit",
+      "practice": "corporate",
+      "status": "in_progress",
+      "owner": "Task Team 2",
+      "assignee": "Mara Vance",
+      "office": "Mumbai",
+      "hue": 260,
+      "placedMinutesAgo": 130,
+      "hoursLogged": 6.4,
+      "hourlyRateUsd": 500,
+      "due": "Friday · 6:00 PM IST",
+      "summary": "Cross-office audit of INR/USD retainer realization, unbilled WIP balances, and GST invoice schedules across Tier-1 accounts.",
+      "steps": [
+        "Pull Q4 WIP & realization export from Practice Analytics.",
+        "Reconcile unbilled time above 40h threshold with Practice Leads.",
+        "Submit final realization memo for Managing Partner review."
+      ],
+      "resources": ["Partner WIP Ledger (Restricted)", "Q4 Realization Template"],
+      "reviewer": "Managing Partner"
+    },
+    {
+      "id": "T-202",
+      "team": "Task Team 2",
+      "matterId": "MTR-505",
+      "matter": "Indus Bio · #602",
+      "title": "Series C SHA & FEMA Pricing Redline",
+      "practice": "corporate",
+      "status": "in_review",
+      "owner": "Task Team 2",
+      "assignee": "Rohan Kulkarni",
+      "office": "Hyderabad",
+      "hue": 290,
+      "placedMinutesAgo": 610,
+      "hoursLogged": 5.2,
+      "hourlyRateUsd": 260,
+      "due": "Tomorrow · 2:00 PM IST",
+      "summary": "Negotiate liquidation preference, anti-dilution floor price under RBI FEMA norms, and board observer rights.",
+      "steps": [
+        "Compare investor counsel redline v4 against Partner fallback matrix.",
+        "Draft rider on pro-rata participation caps in Clause 4.3.",
+        "Route clean + redline PDF to Lead Corporate Partner."
+      ],
+      "resources": ["Deal Vault #602", "SHA Fallback Matrix"],
+      "reviewer": "Corporate Partner"
+    },
+    {
+      "id": "T-203",
+      "team": "Task Team 2",
+      "matterId": "MTR-506",
+      "matter": "CCI Form I · #714",
+      "title": "CCI Combination Merger Filing",
+      "practice": "corporate",
+      "status": "approved",
+      "owner": "Task Team 2",
+      "assignee": "Kavita Sharma",
+      "office": "New Delhi",
+      "hue": 15,
+      "placedMinutesAgo": 1120,
+      "hoursLogged": 8.5,
+      "hourlyRateUsd": 320,
+      "due": "Oct 28 · 4:00 PM IST",
+      "summary": "Finalize relevant market overlap schedules and board presentation exhibits prior to Competition Commission of India submission.",
+      "steps": [
+        "Verify confidentiality ring completeness for all board decks.",
+        "Confirm NEFT/RTGS challan for statutory CCI filing fee.",
+        "Obtain Partner verification signature on Form I declaration."
+      ],
+      "resources": ["Regulatory Vault #714", "CCI Form I Checklist"],
+      "reviewer": "Competition Partner"
+    },
+    {
+      "id": "T-204",
+      "team": "Task Team 2",
+      "matterId": "MTR-507",
+      "matter": "Garuda Aero · #490",
+      "title": "Delhi HC Section 9 Interim Petition",
+      "practice": "litigation",
+      "status": "filed",
+      "owner": "Task Team 2",
+      "assignee": "Meera Nair",
+      "office": "Chennai",
+      "hue": 330,
+      "placedMinutesAgo": 1850,
+      "hoursLogged": 11.0,
+      "hourlyRateUsd": 520,
+      "due": "Filed · Oct 12",
+      "summary": "Draft and e-file Section 9 Arbitration & Conciliation Act petition opposing cross-border bank guarantee encashment.",
+      "steps": [
+        "Incorporate technical expert affidavit on delivery milestones.",
+        "Finalize bookmarked e-filing PDF/A and vakalatnama.",
+        "Log stamped Delhi HC filing diary number in Matter #490."
+      ],
+      "resources": ["HC Docket #490", "Arbitration Section 9 Checklist"],
+      "reviewer": "Litigation Partner"
+    }
+  ],
+  "messages": [
+    {
+      "id": "MSG-1",
+      "scope": ["manager", "intern"],
+      "sender": "Rohan Kulkarni",
+      "roleTitle": "Senior Associate · Litigation",
+      "subject": "T-103 Exhibit Binder #T1-09 Bates Ranges",
+      "channel": "Task Team 1",
+      "agoMinutes": 14,
+      "unread": true,
+      "thread": [
+        { "from": "Rohan Kulkarni", "text": "Please focus your privilege check in T-103 on Bates stamps VIND-00410 through VIND-00588 first.", "time": "12:52 PM IST" },
+        { "from": "Ian Patel", "text": "Got it — applying Memo Template M-04 and flagging unstamped schedules now.", "time": "12:58 PM IST" }
+      ]
+    },
+    {
+      "id": "MSG-2",
+      "scope": ["manager", "hr"],
+      "sender": "Compliance Desk",
+      "roleTitle": "Risk & Ethics",
+      "subject": "NDA-2026 & Conflict Clearance Batch",
+      "channel": "HR Compliance",
+      "agoMinutes": 42,
+      "unread": true,
+      "thread": [
+        { "from": "Compliance Desk", "text": "3 of 4 Fall Cohort NDA-2026 packets are verified. One Task Team 1 filing (T-102) is in final review.", "time": "12:18 PM IST" }
+      ]
+    },
+    {
+      "id": "MSG-3",
+      "scope": ["manager"],
+      "sender": "Kavita Sharma",
+      "roleTitle": "Corporate Senior Associate",
+      "subject": "Indus Bio Series C — Clause 4.3 Redline",
+      "channel": "Corporate Deal Room",
+      "agoMinutes": 110,
+      "unread": false,
+      "thread": [
+        { "from": "Kavita Sharma", "text": "Investor counsel returned v4 with modified FEMA pricing rider. Ready for Partner review on T-202.", "time": "11:10 AM IST" }
+      ]
+    },
+    {
+      "id": "MSG-4",
+      "scope": ["manager", "hr"],
+      "sender": "Bar Council Tracker",
+      "roleTitle": "HR Operations",
+      "subject": "Q4 Bar Council & Ethics Declarations",
+      "channel": "HR Compliance",
+      "agoMinutes": 240,
+      "unread": false,
+      "thread": [
+        { "from": "Bar Council Tracker", "text": "Automated 14-day reminders scheduled for 2 associates pending State Bar renewal uploads under HR-101.", "time": "9:05 AM IST" }
+      ]
+    }
+  ],
+  "handbook": [
+    {
+      "id": "HB-01",
+      "category": "Onboarding",
+      "title": "Day-1 Workstation, SSO & Conflict Intake",
+      "summary": "Step-by-step setup for corporate SSO, hardware MFA, Document Vault access, and conflict screening across India offices.",
+      "readTime": "3 min",
+      "scope": ["manager", "hr", "intern"],
+      "steps": [
+        "Sign in to the firm SSO portal and register two-factor authentication.",
+        "Submit your prior-engagement & law school clinic conflict disclosure before opening any client binder.",
+        "Verify access to your assigned Team folder in the Document Vault."
+      ]
+    },
+    {
+      "id": "HB-02",
+      "category": "Compliance",
+      "title": "Ethical Walls, DPDPA & Clean Desk",
+      "summary": "Mandatory rules governing client confidentiality, Section 126 BSA privilege, NDA-2026 filings, and document handling.",
+      "readTime": "4 min",
+      "scope": ["manager", "hr", "intern"],
+      "steps": [
+        "Never store client memos, Bates exhibits, or schedules on unencrypted local drives.",
+        "Respect Matter-level Ethical Walls — only access binders cleared for your Task Team.",
+        "Report misdirected correspondence immediately to Compliance Desk."
+      ]
+    },
+    {
+      "id": "HB-03",
+      "category": "Drafting",
+      "title": "Memo Template M-04 & SCC Citations",
+      "summary": "Formatting conventions, Bates citation syntax, and SCC Online / High Court pinpoint verification standards for Task Team 1.",
+      "readTime": "5 min",
+      "scope": ["manager", "intern"],
+      "steps": [
+        "Use Memo Template M-04 for all discovery and issue summary briefs.",
+        "Format Bates references consistently (e.g., VIND-00412) and verify paragraph numbers against PDF judgments.",
+        "Run every cited precedent through SCC Online or Manupatra before placing drafts in the Review Queue."
+      ]
+    },
+    {
+      "id": "HB-04",
+      "category": "Timekeeping",
+      "title": "0.1-Hour Increment Narratives & Friday Cutoff",
+      "summary": "How to record clear, GST/audit-ready time entries tied to Task IDs and Matter Codes in INR or USD engagements.",
+      "readTime": "2 min",
+      "scope": ["manager", "hr", "intern"],
+      "steps": [
+        "Log time in 6-minute (0.1h) increments using active verbs (Analyze, Draft, Verify, Compile).",
+        "Tag every entry with its Task ID (e.g., T-103) and Matter Code.",
+        "Submit the Weekly Time & Status Log every Friday by 3:00 PM IST."
+      ]
+    },
+    {
+      "id": "HB-05",
+      "category": "HR & Policies",
+      "title": "Core IST Office Hours, Leave & Bar Council Audits",
+      "summary": "Standard hours across Mumbai, Bengaluru, New Delhi, and Hyderabad desks, leave notices, and State Bar tracking.",
+      "readTime": "3 min",
+      "scope": ["manager", "hr"],
+      "steps": [
+        "Core office hours are 9:30 AM – 6:30 PM IST (10:30 AM – 5:00 PM collaboration window).",
+        "Submit planned leave requests at least 5 business days ahead via HR Operations.",
+        "Maintain active State Bar Council sanad certificates and AIBE verification in the HR Ledger."
+      ]
+    },
+    {
+      "id": "HB-06",
+      "category": "Economics",
+      "title": "Utilization, Realization & Collection Benchmarks",
+      "summary": "How the firm tracks effective hourly capture in INR and USD using Clio Legal Trends benchmarks (42% / 90% / 92%).",
+      "readTime": "4 min",
+      "scope": ["manager"],
+      "steps": [
+        "Utilization (42% target): recorded billable hours divided by an 8-hour workday (~3.4h/day).",
+        "Realization (90% benchmark): billed hours divided by recorded billable hours after write-downs.",
+        "Collection (92% benchmark): collected revenue divided by total invoiced fees."
+      ]
+    }
+  ],
+  "faqs": [
+    {
+      "q": "Why can an Intern only see Task Team 1?",
+      "a": "Role-scoped clearance enforces client ethical walls. Interns receive full step-by-step instructions and templates for Task Team 1 (T-101 to T-106) without exposure to restricted HR records or executive client retainers."
+    },
+    {
+      "q": "How do I get instructions for a task without pinging HR or my Manager?",
+      "a": "Open any row in the Task Table and click Ask Philco, or open Philco from the top bar (Ctrl+J / Cmd+J) and select any Task ID pill."
+    },
+    {
+      "q": "How does Philco handle Indian Rupees (INR) and US Dollars (USD)?",
+      "a": "Philco defaults to Indian Rupees (INR) using Indian number formatting (lakhs/crores) for domestic matters and lets Managing Partners switch to USD ($) for cross-border billing in the header or Settings."
+    },
+    {
+      "q": "Who do I contact for urgent HR or verification issues?",
+      "a": "Open the top-left three-line menu and select Call HR to reach the Human Resources Desk (+91 22 4000 0199)."
+    }
+  ]
+}
