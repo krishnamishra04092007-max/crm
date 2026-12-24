@@ -27,8 +27,8 @@ from backend.query.context import build_projected_sql, match_sql_template_for_qu
 MASTER_PDP_SNAPSHOT = {
     "roles": ["intern", "analyst", "manager"],
     "doc_types": {
-        "intern": ["product", "promotions", "monthly_sales", "schema"],
-        "analyst": ["product", "product_ops", "promotions", "monthly_sales", "customer_segments", "schema"],
+        "intern": ["product", "promotions", "monthly_sales", "schema", "uploaded_pdf"],
+        "analyst": ["product", "product_ops", "promotions", "monthly_sales", "customer_segments", "schema", "uploaded_pdf"],
         "manager": [
             "product",
             "product_ops",
@@ -38,6 +38,7 @@ MASTER_PDP_SNAPSHOT = {
             "customer_pii",
             "payments",
             "schema",
+            "uploaded_pdf",
         ],
     },
     "schema_relations": {

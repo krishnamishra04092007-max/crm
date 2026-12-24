@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import logging
+import os
 import re
 import sqlite3
 import threading
@@ -111,6 +112,12 @@ def clear_embedding_cache() -> None:
         _EMB_CACHE.clear()
 
 
+def get_tenant_id() -> str:
+    """Return the active tenant_id from TENANT_ID (default 'default')."""
+    val = os.getenv("TENANT_ID", "default").strip()
+    return val or "default"
+
+
 def ensure_rag_indexes(conn: sqlite3.Connection | None = None) -> bool:
     """Idempotently create rag_chunks SQL indexes, rag_meta, and FTS5 table + triggers."""
     own_conn = conn is None
@@ -125,6 +132,41 @@ def ensure_rag_indexes(conn: sqlite3.Connection | None = None) -> bool:
             )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_rag_chunks_doc_key_chunk_index ON rag_chunks(doc_key, chunk_index)"
+            )
+
+            existing_cols = {
+                str(r["name"]) for r in conn.execute("PRAGMA table_info(rag_chunks)").fetchall()
+            }
+            if "tenant_id" not in existing_cols:
+                conn.execute("ALTER TABLE rag_chunks ADD COLUMN tenant_id TEXT NOT NULL DEFAULT 'default'")
+            if "acl_roles" not in existing_cols:
+                conn.execute("ALTER TABLE rag_chunks ADD COLUMN acl_roles TEXT NOT NULL DEFAULT ''")
+            if "owner_operator_id" not in existing_cols:
+                conn.execute("ALTER TABLE rag_chunks ADD COLUMN owner_operator_id TEXT NOT NULL DEFAULT ''")
+
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_rag_chunks_tenant_doc_type ON rag_chunks(tenant_id, doc_type)"
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS uploaded_documents (
+                    doc_id TEXT PRIMARY KEY,
+                    tenant_id TEXT NOT NULL DEFAULT 'default',
+                    owner_operator_id TEXT NOT NULL DEFAULT '',
+                    owner_role TEXT NOT NULL DEFAULT '',
+                    filename TEXT NOT NULL DEFAULT '',
+                    sha256 TEXT NOT NULL DEFAULT '',
+                    byte_size INTEGER NOT NULL DEFAULT 0,
+                    page_count INTEGER NOT NULL DEFAULT 0,
+                    status TEXT NOT NULL DEFAULT 'queued',
+                    error TEXT NOT NULL DEFAULT '',
+                    chunk_count INTEGER NOT NULL DEFAULT 0,
+                    acl_roles TEXT NOT NULL DEFAULT '',
+                    uploaded_at TEXT NOT NULL DEFAULT (datetime('now')),
+                    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                    UNIQUE(tenant_id, owner_operator_id, sha256)
+                )
+                """
             )
             conn.execute("CREATE TABLE IF NOT EXISTS rag_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '')")
 
@@ -349,17 +391,29 @@ def upsert_rag_chunks(
         existing_rows = rows_to_dicts(
             conn.execute(
                 "SELECT chunk_id, doc_key, doc_type, source_table, chunk_index, "
-                "content, content_hash, embedding_model, embedding_json, metadata_json "
+                "content, content_hash, embedding_model, embedding_json, metadata_json, "
+                "tenant_id, acl_roles, owner_operator_id "
                 "FROM rag_chunks ORDER BY chunk_id ASC"
             ).fetchall()
         )
         by_key, by_doc_key = _build_existing_lookup(existing_rows)
+        reusable_by_tenant_hash: dict[tuple[str, str], str] = {}
+        for er in existing_rows:
+            if (
+                er.get("embedding_model") == embedder.EMBED_MODEL
+                and er.get("embedding_json")
+                and er.get("content_hash")
+            ):
+                t_id = str(er.get("tenant_id") or "default")
+                reusable_by_tenant_hash.setdefault((t_id, str(er["content_hash"])), str(er["embedding_json"]))
+
         cand_counts: dict[str, int] = {}
         for cand in chunks:
             dk = str(cand["doc_key"])
             cand_counts[dk] = cand_counts.get(dk, 0) + 1
 
         to_embed: list[tuple[dict[str, Any], int | None, str]] = []
+        reused_inserts: list[tuple[dict[str, Any], int | None, str]] = []
         metadata_updates: list[tuple[dict[str, Any], int]] = []
         kept_count = 0
         added_count = 0
@@ -369,11 +423,18 @@ def upsert_rag_chunks(
         for cand in chunks:
             existing = _match_existing_chunk(cand, cand_counts, by_key, by_doc_key)
             cand_meta = _normalize_metadata_json(cand.get("metadata_json"))
+            cand_tenant = str(cand.get("tenant_id") or "default")
+            cand_acl = str(cand.get("acl_roles") or "")
+            cand_owner = str(cand.get("owner_operator_id") or "")
             raw_doc_text = f"[{cand['doc_type']} | {cand['doc_key']}] {cand['content']}"
             embed_input = embedder.format_embed_document(raw_doc_text)
 
             if existing is None:
-                to_embed.append((cand, None, embed_input))
+                reused_vec = None if force_embed else reusable_by_tenant_hash.get((cand_tenant, str(cand["content_hash"])))
+                if reused_vec:
+                    reused_inserts.append((cand, None, reused_vec))
+                else:
+                    to_embed.append((cand, None, embed_input))
                 added_count += 1
                 continue
 
@@ -386,6 +447,9 @@ def upsert_rag_chunks(
             same_scope = (
                 existing.get("doc_type") == cand["doc_type"]
                 and existing.get("source_table") == cand["source_table"]
+                and str(existing.get("tenant_id") or "default") == cand_tenant
+                and str(existing.get("acl_roles") or "") == cand_acl
+                and str(existing.get("owner_operator_id") or "") == cand_owner
             )
             has_valid_embedding = (
                 not force_embed
@@ -395,7 +459,11 @@ def upsert_rag_chunks(
             )
 
             if not has_valid_embedding:
-                to_embed.append((cand, chunk_id, embed_input))
+                reused_vec = None if force_embed else reusable_by_tenant_hash.get((cand_tenant, str(cand["content_hash"])))
+                if reused_vec:
+                    reused_inserts.append((cand, chunk_id, reused_vec))
+                else:
+                    to_embed.append((cand, chunk_id, embed_input))
                 updated_content_count += 1
             elif not (same_meta and same_scope):
                 metadata_updates.append((cand, chunk_id))
@@ -405,15 +473,72 @@ def upsert_rag_chunks(
 
         for cand, chunk_id in metadata_updates:
             conn.execute(
-                "UPDATE rag_chunks SET doc_type = ?, source_table = ?, chunk_index = ?, metadata_json = ? WHERE chunk_id = ?",
+                "UPDATE rag_chunks SET doc_type = ?, source_table = ?, chunk_index = ?, metadata_json = ?, "
+                "tenant_id = ?, acl_roles = ?, owner_operator_id = ? WHERE chunk_id = ?",
                 (
                     cand["doc_type"],
                     cand["source_table"],
                     int(cand.get("chunk_index", 0)),
                     _normalize_metadata_json(cand.get("metadata_json")),
+                    str(cand.get("tenant_id") or "default"),
+                    str(cand.get("acl_roles") or ""),
+                    str(cand.get("owner_operator_id") or ""),
                     chunk_id,
                 ),
             )
+
+        for cand, chunk_id, vec_json in reused_inserts:
+            meta_json = _normalize_metadata_json(cand.get("metadata_json"))
+            cand_tenant = str(cand.get("tenant_id") or "default")
+            cand_acl = str(cand.get("acl_roles") or "")
+            cand_owner = str(cand.get("owner_operator_id") or "")
+            if chunk_id is None:
+                conn.execute(
+                    """
+                    INSERT INTO rag_chunks
+                        (doc_key, doc_type, source_table, chunk_index, content, content_hash,
+                         embedding_model, embedding_json, metadata_json, tenant_id, acl_roles, owner_operator_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        cand["doc_key"],
+                        cand["doc_type"],
+                        cand["source_table"],
+                        int(cand.get("chunk_index", 0)),
+                        cand["content"],
+                        cand["content_hash"],
+                        embedder.EMBED_MODEL,
+                        vec_json,
+                        meta_json,
+                        cand_tenant,
+                        cand_acl,
+                        cand_owner,
+                    ),
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE rag_chunks
+                    SET doc_type = ?, source_table = ?, chunk_index = ?, content = ?, content_hash = ?,
+                        embedding_model = ?, embedding_json = ?, metadata_json = ?,
+                        tenant_id = ?, acl_roles = ?, owner_operator_id = ?
+                    WHERE chunk_id = ?
+                    """,
+                    (
+                        cand["doc_type"],
+                        cand["source_table"],
+                        int(cand.get("chunk_index", 0)),
+                        cand["content"],
+                        cand["content_hash"],
+                        embedder.EMBED_MODEL,
+                        vec_json,
+                        meta_json,
+                        cand_tenant,
+                        cand_acl,
+                        cand_owner,
+                        chunk_id,
+                    ),
+                )
 
         embedded_count = 0
         for start in range(0, len(to_embed), batch_size):
@@ -422,12 +547,16 @@ def upsert_rag_chunks(
             for (cand, chunk_id, _), vec in zip(batch, vecs):
                 vec_json = json.dumps([round(float(x), 6) for x in vec.tolist()])
                 meta_json = _normalize_metadata_json(cand.get("metadata_json"))
+                cand_tenant = str(cand.get("tenant_id") or "default")
+                cand_acl = str(cand.get("acl_roles") or "")
+                cand_owner = str(cand.get("owner_operator_id") or "")
                 if chunk_id is None:
                     conn.execute(
                         """
                         INSERT INTO rag_chunks
-                            (doc_key, doc_type, source_table, chunk_index, content, content_hash, embedding_model, embedding_json, metadata_json)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            (doc_key, doc_type, source_table, chunk_index, content, content_hash,
+                             embedding_model, embedding_json, metadata_json, tenant_id, acl_roles, owner_operator_id)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             cand["doc_key"],
@@ -439,6 +568,9 @@ def upsert_rag_chunks(
                             embedder.EMBED_MODEL,
                             vec_json,
                             meta_json,
+                            cand_tenant,
+                            cand_acl,
+                            cand_owner,
                         ),
                     )
                 else:
@@ -446,7 +578,8 @@ def upsert_rag_chunks(
                         """
                         UPDATE rag_chunks
                         SET doc_type = ?, source_table = ?, chunk_index = ?, content = ?, content_hash = ?,
-                            embedding_model = ?, embedding_json = ?, metadata_json = ?
+                            embedding_model = ?, embedding_json = ?, metadata_json = ?,
+                            tenant_id = ?, acl_roles = ?, owner_operator_id = ?
                         WHERE chunk_id = ?
                         """,
                         (
@@ -458,6 +591,9 @@ def upsert_rag_chunks(
                             embedder.EMBED_MODEL,
                             vec_json,
                             meta_json,
+                            cand_tenant,
+                            cand_acl,
+                            cand_owner,
                             chunk_id,
                         ),
                     )
@@ -536,12 +672,19 @@ def _build_role_where_sql(
     doc_type: str | None = None,
     allowed_doc_types: list[str] | None = None,
     allowed_schema_relations: list[str] | None = None,
+    role: str | None = None,
+    operator_id: str | None = None,
+    tenant_id: str | None = None,
     table_alias: str = "",
 ) -> tuple[str, list[Any], bool]:
-    """Build SQL WHERE clause matching the exact PDP role filter. Returns (where_sql, params, empty_scope)."""
+    """Build SQL WHERE clause matching the exact PDP role + tenant + ACL filter. Returns (where_sql, params, empty_scope)."""
     prefix = f"{table_alias}." if table_alias else ""
     where: list[str] = []
     params: list[Any] = []
+    effective_tenant = (tenant_id if tenant_id is not None else get_tenant_id()).strip() or "default"
+    where.append(f"{prefix}tenant_id = ?")
+    params.append(effective_tenant)
+
     if doc_type:
         where.append(f"{prefix}doc_type = ?")
         params.append(doc_type)
@@ -558,6 +701,18 @@ def _build_role_where_sql(
             params.extend(allowed_schema_relations)
         else:
             where.append(f"{prefix}doc_type <> 'schema'")
+
+    norm_role = (role or "").strip().lower()
+    norm_op = (operator_id or "").strip()
+    acl_parts = [f"COALESCE({prefix}acl_roles, '') = ''"]
+    if norm_role:
+        acl_parts.append(f"',' || {prefix}acl_roles || ',' LIKE ?")
+        params.append(f"%,{norm_role},%")
+    if norm_op:
+        acl_parts.append(f"{prefix}owner_operator_id = ?")
+        params.append(norm_op)
+    where.append("(" + " OR ".join(acl_parts) + ")")
+
     where_sql = " AND ".join(where)
     return where_sql, params, False
 
@@ -569,12 +724,21 @@ def _build_role_mask(
     doc_type: str | None = None,
     allowed_doc_types: list[str] | None = None,
     allowed_schema_relations: list[str] | None = None,
+    tenant_ids: np.ndarray | None = None,
+    acl_roles_arr: np.ndarray | None = None,
+    owner_operator_ids: np.ndarray | None = None,
+    role: str | None = None,
+    operator_id: str | None = None,
+    tenant_id: str | None = None,
 ) -> np.ndarray:
     """Boolean mask on cached arrays matching _build_role_where_sql identically."""
     n = len(doc_types)
     if n == 0:
         return np.zeros(0, dtype=bool)
     mask = np.ones(n, dtype=bool)
+    effective_tenant = (tenant_id if tenant_id is not None else get_tenant_id()).strip() or "default"
+    if tenant_ids is not None:
+        mask &= tenant_ids == effective_tenant
     if doc_type:
         mask &= doc_types == doc_type
     if allowed_doc_types is not None:
@@ -586,6 +750,21 @@ def _build_role_mask(
             mask &= (doc_types != "schema") | np.isin(source_tables, list(allowed_schema_relations))
         else:
             mask &= doc_types != "schema"
+
+    if acl_roles_arr is not None:
+        norm_role = (role or "").strip().lower()
+        norm_op = (operator_id or "").strip()
+        acl_mask = acl_roles_arr == ""
+        if norm_role:
+            role_match = np.asarray(
+                [norm_role in {r.strip().lower() for r in str(a).split(",") if r.strip()} for a in acl_roles_arr],
+                dtype=bool,
+            )
+            acl_mask |= role_match
+        if norm_op and owner_operator_ids is not None:
+            acl_mask |= owner_operator_ids == norm_op
+        mask &= acl_mask
+
     return mask
 
 
@@ -606,7 +785,7 @@ def _get_cached_embeddings(conn: sqlite3.Connection) -> dict[str, Any]:
 
     rows = rows_to_dicts(
         conn.execute(
-            "SELECT chunk_id, doc_type, source_table, embedding_json "
+            "SELECT chunk_id, doc_type, source_table, tenant_id, acl_roles, owner_operator_id, embedding_json "
             "FROM rag_chunks WHERE embedding_model = ? AND embedding_json <> '' ORDER BY chunk_id ASC",
             (model_name,),
         ).fetchall()
@@ -615,6 +794,9 @@ def _get_cached_embeddings(conn: sqlite3.Connection) -> dict[str, Any]:
     chunk_ids: list[int] = []
     doc_types: list[str] = []
     source_tables: list[str] = []
+    tenant_ids: list[str] = []
+    acl_roles_list: list[str] = []
+    owner_operator_ids: list[str] = []
     vecs: list[list[float]] = []
 
     for r in rows:
@@ -624,6 +806,9 @@ def _get_cached_embeddings(conn: sqlite3.Connection) -> dict[str, Any]:
                 chunk_ids.append(int(r["chunk_id"]))
                 doc_types.append(str(r["doc_type"]))
                 source_tables.append(str(r["source_table"]))
+                tenant_ids.append(str(r.get("tenant_id") or "default"))
+                acl_roles_list.append(str(r.get("acl_roles") or ""))
+                owner_operator_ids.append(str(r.get("owner_operator_id") or ""))
                 vecs.append(vec)
         except Exception:
             continue
@@ -638,11 +823,42 @@ def _get_cached_embeddings(conn: sqlite3.Connection) -> dict[str, Any]:
         "chunk_ids": np.asarray(chunk_ids, dtype=np.int64),
         "doc_types": np.asarray(doc_types, dtype=object),
         "source_tables": np.asarray(source_tables, dtype=object),
+        "tenant_ids": np.asarray(tenant_ids, dtype=object),
+        "acl_roles": np.asarray(acl_roles_list, dtype=object),
+        "owner_operator_ids": np.asarray(owner_operator_ids, dtype=object),
     }
     with _CACHE_LOCK:
         _EMB_CACHE.clear()
         _EMB_CACHE.update(new_cache)
         return _EMB_CACHE
+
+
+def _hit_from_row(r: dict[str, Any], *, similarity: float, score: float) -> dict[str, Any]:
+    hit: dict[str, Any] = {
+        "chunk_id": int(r["chunk_id"]),
+        "doc_key": r["doc_key"],
+        "doc_type": r["doc_type"],
+        "source_table": r["source_table"],
+        "chunk_index": int(r.get("chunk_index", 0)),
+        "content": r["content"],
+        "similarity": similarity,
+        "score": score,
+    }
+    if (
+        r.get("doc_type") == "uploaded_pdf"
+        or r.get("acl_roles")
+        or r.get("owner_operator_id")
+    ):
+        hit["tenant_id"] = str(r.get("tenant_id") or "default")
+        hit["acl_roles"] = str(r.get("acl_roles") or "")
+        hit["owner_operator_id"] = str(r.get("owner_operator_id") or "")
+        try:
+            meta = json.loads(r.get("metadata_json") or "{}")
+            if isinstance(meta, dict):
+                hit["metadata"] = meta
+        except Exception:
+            pass
+    return hit
 
 
 def _fetch_chunks_by_ids(conn: sqlite3.Connection, chunk_ids: list[int]) -> dict[int, dict[str, Any]]:
@@ -651,7 +867,8 @@ def _fetch_chunks_by_ids(conn: sqlite3.Connection, chunk_ids: list[int]) -> dict
     placeholders = ", ".join("?" for _ in chunk_ids)
     rows = rows_to_dicts(
         conn.execute(
-            f"SELECT chunk_id, doc_key, doc_type, source_table, chunk_index, content "
+            f"SELECT chunk_id, doc_key, doc_type, source_table, chunk_index, content, "
+            f"tenant_id, acl_roles, owner_operator_id, metadata_json "
             f"FROM rag_chunks WHERE chunk_id IN ({placeholders})",
             chunk_ids,
         ).fetchall()
@@ -668,18 +885,26 @@ def _python_lexical_search(
     doc_type: str | None = None,
     allowed_doc_types: list[str] | None = None,
     allowed_schema_relations: list[str] | None = None,
+    role: str | None = None,
+    operator_id: str | None = None,
+    tenant_id: str | None = None,
 ) -> list[dict[str, Any]]:
     where_sql, params, empty_scope = _build_role_where_sql(
         doc_type=doc_type,
         allowed_doc_types=allowed_doc_types,
         allowed_schema_relations=allowed_schema_relations,
+        role=role,
+        operator_id=operator_id,
+        tenant_id=tenant_id,
     )
     if empty_scope or not tokens:
         return []
     clause = f"WHERE {where_sql}" if where_sql else ""
     candidates = rows_to_dicts(
         conn.execute(
-            f"SELECT chunk_id, doc_key, doc_type, source_table, chunk_index, content FROM rag_chunks {clause}",
+            f"SELECT chunk_id, doc_key, doc_type, source_table, chunk_index, content, "
+            f"tenant_id, acl_roles, owner_operator_id, metadata_json "
+            f"FROM rag_chunks {clause}",
             params,
         ).fetchall()
     )
@@ -687,18 +912,7 @@ def _python_lexical_search(
     for ch in candidates:
         sc = score_rag_chunk(query, ch, tokens)
         if sc > 0:
-            scored.append(
-                {
-                    "chunk_id": ch["chunk_id"],
-                    "doc_key": ch["doc_key"],
-                    "doc_type": ch["doc_type"],
-                    "source_table": ch["source_table"],
-                    "chunk_index": ch.get("chunk_index", 0),
-                    "content": ch["content"],
-                    "similarity": 0.0,
-                    "score": round(float(sc), 4),
-                }
-            )
+            scored.append(_hit_from_row(ch, similarity=0.0, score=round(float(sc), 4)))
     scored.sort(key=lambda x: x["score"], reverse=True)
     return scored[:top_k]
 
@@ -710,8 +924,11 @@ def keyword_search(
     doc_type: str | None = None,
     allowed_doc_types: list[str] | None = None,
     allowed_schema_relations: list[str] | None = None,
+    role: str | None = None,
+    operator_id: str | None = None,
+    tenant_id: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Keyword search via FTS5 (quoted tokenize_query tokens joined with OR) with role SQL filter."""
+    """Keyword search via FTS5 (quoted tokenize_query tokens joined with OR) with role + tenant + ACL SQL filter."""
     tokens = tokenize_query(query)
     if not tokens:
         return []
@@ -724,6 +941,9 @@ def keyword_search(
             doc_type=doc_type,
             allowed_doc_types=allowed_doc_types,
             allowed_schema_relations=allowed_schema_relations,
+            role=role,
+            operator_id=operator_id,
+            tenant_id=tenant_id,
             table_alias="rc",
         )
         if empty_scope:
@@ -734,6 +954,7 @@ def keyword_search(
             extra_where = f" AND {where_sql}" if where_sql else ""
             sql = (
                 "SELECT rc.chunk_id, rc.doc_key, rc.doc_type, rc.source_table, rc.chunk_index, rc.content, "
+                "rc.tenant_id, rc.acl_roles, rc.owner_operator_id, rc.metadata_json, "
                 "bm25(rag_chunks_fts) AS bm25_rank "
                 "FROM rag_chunks_fts "
                 "JOIN rag_chunks rc ON rc.chunk_id = rag_chunks_fts.rowid "
@@ -744,16 +965,7 @@ def keyword_search(
             try:
                 rows = rows_to_dicts(conn.execute(sql, [match_expr, *role_params, limit]).fetchall())
                 return [
-                    {
-                        "chunk_id": int(r["chunk_id"]),
-                        "doc_key": r["doc_key"],
-                        "doc_type": r["doc_type"],
-                        "source_table": r["source_table"],
-                        "chunk_index": int(r.get("chunk_index", 0)),
-                        "content": r["content"],
-                        "similarity": 0.0,
-                        "score": round(-float(r["bm25_rank"]), 4),
-                    }
+                    _hit_from_row(r, similarity=0.0, score=round(-float(r["bm25_rank"]), 4))
                     for r in rows
                 ]
             except sqlite3.OperationalError as exc:
@@ -767,6 +979,9 @@ def keyword_search(
             doc_type=doc_type,
             allowed_doc_types=allowed_doc_types,
             allowed_schema_relations=allowed_schema_relations,
+            role=role,
+            operator_id=operator_id,
+            tenant_id=tenant_id,
         )
     finally:
         conn.close()
@@ -812,6 +1027,9 @@ def _vector_rank_only(
     doc_type: str | None = None,
     allowed_doc_types: list[str] | None = None,
     allowed_schema_relations: list[str] | None = None,
+    role: str | None = None,
+    operator_id: str | None = None,
+    tenant_id: str | None = None,
 ) -> list[dict[str, Any]]:
     cache = _get_cached_embeddings(conn)
     matrix: np.ndarray = cache["matrix"]
@@ -824,6 +1042,12 @@ def _vector_rank_only(
         doc_type=doc_type,
         allowed_doc_types=allowed_doc_types,
         allowed_schema_relations=allowed_schema_relations,
+        tenant_ids=cache.get("tenant_ids"),
+        acl_roles_arr=cache.get("acl_roles"),
+        owner_operator_ids=cache.get("owner_operator_ids"),
+        role=role,
+        operator_id=operator_id,
+        tenant_id=tenant_id,
     )
     if not np.any(mask):
         return []
@@ -844,18 +1068,7 @@ def _vector_rank_only(
         if not ch:
             continue
         sim = float(sims[p])
-        ranked.append(
-            {
-                "chunk_id": cid,
-                "doc_key": ch["doc_key"],
-                "doc_type": ch["doc_type"],
-                "source_table": ch["source_table"],
-                "chunk_index": int(ch.get("chunk_index", 0)),
-                "content": ch["content"],
-                "similarity": round(sim, 4),
-                "score": round(sim, 4),
-            }
-        )
+        ranked.append(_hit_from_row(ch, similarity=round(sim, 4), score=round(sim, 4)))
     return ranked
 
 
@@ -866,6 +1079,9 @@ async def vector_search(
     doc_type: str | None = None,
     allowed_doc_types: list[str] | None = None,
     allowed_schema_relations: list[str] | None = None,
+    role: str | None = None,
+    operator_id: str | None = None,
+    tenant_id: str | None = None,
 ) -> tuple[list[dict[str, Any]], str]:
     """Retrieve RBAC-scoped chunks via hybrid vector + FTS5 RRF merge (or lexical-fallback)."""
     if allowed_doc_types is not None and not allowed_doc_types:
@@ -878,6 +1094,9 @@ async def vector_search(
         doc_type=doc_type,
         allowed_doc_types=allowed_doc_types,
         allowed_schema_relations=allowed_schema_relations,
+        role=role,
+        operator_id=operator_id,
+        tenant_id=tenant_id,
     )
 
     conn = get_connection()
@@ -903,6 +1122,9 @@ async def vector_search(
                     doc_type=doc_type,
                     allowed_doc_types=allowed_doc_types,
                     allowed_schema_relations=allowed_schema_relations,
+                    role=role,
+                    operator_id=operator_id,
+                    tenant_id=tenant_id,
                 )
                 merged = reciprocal_rank_fusion(vec_hits, kw_hits, k=60)
                 return merged[:limit], embedder.EMBED_MODEL

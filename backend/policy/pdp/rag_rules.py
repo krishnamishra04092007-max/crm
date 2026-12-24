@@ -120,12 +120,48 @@ def _check_text_against_output_policy(role: str, text: str, surface: str) -> str
     return None
 
 
+def is_hit_visible_to_caller(
+    role_input: str,
+    hit: dict[str, Any],
+    *,
+    operator_id: str | None = None,
+    current_tenant: str | None = None,
+) -> bool:
+    """Defence-in-depth tenant + ACL visibility check for retrieved RAG hits."""
+    from ...vectorstore.sqlite_store import get_tenant_id
+
+    meta = hit.get("metadata") if isinstance(hit.get("metadata"), dict) else {}
+    hit_tenant = hit.get("tenant_id") if "tenant_id" in hit else meta.get("tenant_id")
+    if hit_tenant is not None:
+        expected_tenant = (current_tenant if current_tenant is not None else get_tenant_id()).strip() or "default"
+        if str(hit_tenant).strip() != expected_tenant:
+            return False
+
+    raw_acl = hit.get("acl_roles") if "acl_roles" in hit else meta.get("acl_roles", "")
+    if isinstance(raw_acl, (list, tuple, set)):
+        acl_set = {str(r).strip().lower() for r in raw_acl if str(r).strip()}
+    else:
+        acl_set = {r.strip().lower() for r in str(raw_acl or "").split(",") if r.strip()}
+
+    if not acl_set:
+        return True
+
+    norm_role = (role_input or "").strip().lower()
+    if norm_role and norm_role in acl_set:
+        return True
+
+    owner = str(hit.get("owner_operator_id") if "owner_operator_id" in hit else meta.get("owner_operator_id", "") or "").strip()
+    norm_op = (operator_id or "").strip()
+    return bool(norm_op and owner and owner == norm_op)
+
+
 def evaluate_rag_output(
     role_input: str,
     *,
     answer: str = "",
     table: dict[str, Any] | None = None,
     hits: list[dict[str, Any]] | None = None,
+    operator_id: str | None = None,
 ) -> PolicyDecision:
     _sync_rag_rules_from_config()
     role = validate_role(role_input)
@@ -172,6 +208,11 @@ def evaluate_rag_output(
                         f"rag_chunks:schema:{source_table or 'unknown'}",
                         f"Role '{role}' cannot receive schema hit for relation '{source_table}'.",
                     )
+            if not is_hit_visible_to_caller(role, hit, operator_id=operator_id):
+                return _deny(
+                    f"rag_chunks:{doc_type}",
+                    f"Role '{role}' is denied access to ACL-restricted hit '{hit.get('doc_key', 'unknown')}'.",
+                )
             content = hit.get("content")
             if content:
                 violation = _check_text_against_output_policy(role, str(content), f"hit[{idx}]")
@@ -249,32 +290,34 @@ def evaluate_ingestion_document(
     cfg = get_domain_config()
     role = validate_role(role_input)
 
-    if cfg.name == "ecommerce_crm":
-        from .crm_rules import evaluate_crm_access
+    is_user_pdf_upload = doc_type == "uploaded_pdf" and source_table == "uploaded_documents"
+    if not is_user_pdf_upload:
+        if cfg.name == "ecommerce_crm":
+            from .crm_rules import evaluate_crm_access
 
-        exec_decision = evaluate_crm_access(role, "rag_reindex", "execute")
-        if not exec_decision.allowed:
+            exec_decision = evaluate_crm_access(role, "rag_reindex", "execute")
+            if not exec_decision.allowed:
+                return PolicyDecision(
+                    allowed=False,
+                    role=role,
+                    action="rag_ingest_doc",
+                    resource=f"rag_chunks:{doc_type}:{source_table}",
+                    reason=exec_decision.reason,
+                    allowed_doc_types=[],
+                    allowed_schema_relations=[],
+                    projected_columns=[],
+                )
+        elif role != cfg.roles[-1]:
             return PolicyDecision(
                 allowed=False,
                 role=role,
                 action="rag_ingest_doc",
                 resource=f"rag_chunks:{doc_type}:{source_table}",
-                reason=exec_decision.reason,
+                reason=f"Role '{role}' is denied 'execute' access on 'rag_reindex'.",
                 allowed_doc_types=[],
                 allowed_schema_relations=[],
                 projected_columns=[],
             )
-    elif role != cfg.roles[-1]:
-        return PolicyDecision(
-            allowed=False,
-            role=role,
-            action="rag_ingest_doc",
-            resource=f"rag_chunks:{doc_type}:{source_table}",
-            reason=f"Role '{role}' is denied 'execute' access on 'rag_reindex'.",
-            allowed_doc_types=[],
-            allowed_schema_relations=[],
-            projected_columns=[],
-        )
 
     doc_cfg = cfg.doc_types.get(doc_type)
     if not doc_cfg or role not in doc_cfg.allowed_roles:

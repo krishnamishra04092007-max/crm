@@ -14,6 +14,7 @@ from ..domain import get_domain_config, get_domain_config_hash
 from ..llm.chat_client import CHAT_MODEL, ask_gemma_llm
 from ..llm.embedder import EMBED_MODEL
 from ..policy.pdp import evaluate_crm_access, evaluate_rag_access, evaluate_sql_access
+from ..policy.pdp.rag_rules import is_hit_visible_to_caller
 from ..policy.pep.output import enforce_output_policy
 from ..vectorstore.sqlite_store import get_rag_index_version, vector_search
 from .blocks import attach_blocks_to_payload
@@ -317,7 +318,10 @@ async def _run_pipeline(
             doc_type=doc_type,
             allowed_doc_types=allowed_docs,
             allowed_schema_relations=list(decision.allowed_schema_relations),
+            role=decision.role,
+            operator_id=operator_id,
         )
+        hits = [h for h in hits if is_hit_visible_to_caller(decision.role, h, operator_id=operator_id)]
 
     requested_months, exclude_partial = parse_month_window(q_lower)
     cat_status, cat_value, available_categories = (

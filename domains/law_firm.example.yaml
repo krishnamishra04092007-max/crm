@@ -17,7 +17,7 @@ roles:
     pin_env: DEMO_PIN_PARALEGAL
     allow_unmasked_pii: false
     allow_domain_masked_email: false
-    allowed_doc_types: [matter_summary, schema]
+    allowed_doc_types: [matter_summary, schema, uploaded_pdf]
     allowed_schema_relations: [matters]
 
   - name: associate
@@ -35,7 +35,7 @@ roles:
     pin_env: DEMO_PIN_ASSOCIATE
     allow_unmasked_pii: false
     allow_domain_masked_email: true
-    allowed_doc_types: [matter_summary, matter_billing, schema]
+    allowed_doc_types: [matter_summary, matter_billing, schema, uploaded_pdf]
     allowed_schema_relations: [matters, invoices]
 
   - name: partner
@@ -53,7 +53,7 @@ roles:
     pin_env: DEMO_PIN_PARTNER
     allow_unmasked_pii: true
     allow_domain_masked_email: true
-    allowed_doc_types: [matter_summary, matter_billing, client_pii, invoices, schema]
+    allowed_doc_types: [matter_summary, matter_billing, client_pii, invoices, schema, uploaded_pdf]
     allowed_schema_relations: [matters, clients, invoices]
 
 doc_types:
@@ -72,6 +72,9 @@ doc_types:
   invoices:
     sensitivity: restricted_financial
     allowed_roles: [partner]
+  uploaded_pdf:
+    sensitivity: role_filtered
+    allowed_roles: [paralegal, associate, partner]
 
 tables:
   matters:

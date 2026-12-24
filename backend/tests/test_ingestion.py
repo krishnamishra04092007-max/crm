@@ -159,7 +159,10 @@ class IngestionPipelineTests(unittest.TestCase):
         self.assertEqual(report["totals"]["remove"], 0)
         self.assertEqual(report["totals"]["content_changes"], 0)
         self.assertEqual(report["totals"]["change"] + report["totals"]["keep"], 164)
-        self.assertEqual(set(report["per_doc_type"].keys()), set(policy_pdp.RAG_DOC_TYPES_BY_ROLE["manager"]))
+        self.assertEqual(
+            set(report["per_doc_type"].keys()),
+            set(policy_pdp.RAG_DOC_TYPES_BY_ROLE["manager"]) - {"uploaded_pdf"},
+        )
 
         # Verify zero writes to rag_chunks or audit_logs during dry-run
         after_conn = sqlite3.connect(self._tmp_db)

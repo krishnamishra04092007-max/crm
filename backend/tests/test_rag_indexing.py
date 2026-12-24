@@ -89,39 +89,66 @@ class RagIndexingTests(unittest.TestCase):
         ensure_rag_indexes()
         conn = db_client.get_connection()
         try:
+            # Insert synthetic ACL + multi-tenant chunks to verify SQL and in-memory mask agree identically
+            vec_json = "[" + ", ".join(["0.1"] * 768) + "]"
+            conn.execute(
+                """
+                INSERT INTO rag_chunks
+                    (doc_key, doc_type, source_table, chunk_index, content, content_hash,
+                     embedding_model, embedding_json, metadata_json, tenant_id, acl_roles, owner_operator_id)
+                VALUES
+                    ('upload:acl1', 'uploaded_pdf', 'uploaded_documents', 0, 'intern A doc', 'h1', 'nomic-embed-text:latest', ?, '{}', 'default', 'manager', 'intern_A@test'),
+                    ('upload:acl2', 'uploaded_pdf', 'uploaded_documents', 0, 'analyst A doc', 'h2', 'nomic-embed-text:latest', ?, '{}', 'default', 'analyst,manager', 'analyst_A@test'),
+                    ('upload:acl3', 'uploaded_pdf', 'uploaded_documents', 0, 'other tenant doc', 'h3', 'nomic-embed-text:latest', ?, '{}', 'tenant_b', 'manager', 'intern_A@test')
+                """,
+                (vec_json, vec_json, vec_json),
+            )
+            conn.commit()
+            clear_embedding_cache()
             cache = _get_cached_embeddings(conn)
             self.assertGreater(len(cache["chunk_ids"]), 0)
 
             for role in ("intern", "analyst", "manager"):
                 allowed_docs = list(RAG_DOC_TYPES_BY_ROLE[role])
                 allowed_rels = list(SCHEMA_RELATIONS_BY_ROLE[role])
-                for dt_param in (None, "product", "product_ops", "customer_pii", "payments", "schema"):
-                    where_sql, params, empty_scope = _build_role_where_sql(
-                        doc_type=dt_param,
-                        allowed_doc_types=allowed_docs,
-                        allowed_schema_relations=allowed_rels,
-                    )
-                    self.assertFalse(empty_scope)
-                    sql_ids = {
-                        int(r["chunk_id"])
-                        for r in conn.execute(
-                            f"SELECT chunk_id FROM rag_chunks WHERE {where_sql}",
-                            params,
-                        ).fetchall()
-                    }
-                    mask = _build_role_mask(
-                        cache["doc_types"],
-                        cache["source_tables"],
-                        doc_type=dt_param,
-                        allowed_doc_types=allowed_docs,
-                        allowed_schema_relations=allowed_rels,
-                    )
-                    cached_ids = {int(cid) for cid in cache["chunk_ids"][mask]}
-                    self.assertEqual(
-                        cached_ids,
-                        sql_ids,
-                        f"Cached mask mismatch for role={role}, doc_type={dt_param}",
-                    )
+                for op_id in (None, "intern_A@test", "intern_B@test", "analyst_A@test"):
+                    for tenant in ("default", "tenant_b"):
+                        for dt_param in (None, "product", "product_ops", "customer_pii", "payments", "schema", "uploaded_pdf"):
+                            where_sql, params, empty_scope = _build_role_where_sql(
+                                doc_type=dt_param,
+                                allowed_doc_types=allowed_docs,
+                                allowed_schema_relations=allowed_rels,
+                                role=role,
+                                operator_id=op_id,
+                                tenant_id=tenant,
+                            )
+                            self.assertFalse(empty_scope)
+                            sql_ids = {
+                                int(r["chunk_id"])
+                                for r in conn.execute(
+                                    f"SELECT chunk_id FROM rag_chunks WHERE {where_sql}",
+                                    params,
+                                ).fetchall()
+                            }
+                            mask = _build_role_mask(
+                                cache["doc_types"],
+                                cache["source_tables"],
+                                doc_type=dt_param,
+                                allowed_doc_types=allowed_docs,
+                                allowed_schema_relations=allowed_rels,
+                                tenant_ids=cache.get("tenant_ids"),
+                                acl_roles_arr=cache.get("acl_roles"),
+                                owner_operator_ids=cache.get("owner_operator_ids"),
+                                role=role,
+                                operator_id=op_id,
+                                tenant_id=tenant,
+                            )
+                            cached_ids = {int(cid) for cid in cache["chunk_ids"][mask]}
+                            self.assertEqual(
+                                cached_ids,
+                                sql_ids,
+                                f"Cached mask mismatch for role={role}, op={op_id}, tenant={tenant}, doc_type={dt_param}",
+                            )
         finally:
             conn.close()
 

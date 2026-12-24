@@ -152,12 +152,33 @@ CREATE TABLE IF NOT EXISTS rag_chunks (
   content_hash TEXT NOT NULL DEFAULT '',
   embedding_model TEXT NOT NULL DEFAULT '',
   embedding_json TEXT NOT NULL DEFAULT '',
-  metadata_json TEXT NOT NULL DEFAULT '{}'
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  tenant_id TEXT NOT NULL DEFAULT 'default',
+  acl_roles TEXT NOT NULL DEFAULT '',
+  owner_operator_id TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX IF NOT EXISTS idx_rag_chunks_doc_type ON rag_chunks(doc_type);
 CREATE INDEX IF NOT EXISTS idx_rag_chunks_doc_type_source ON rag_chunks(doc_type, source_table);
 CREATE INDEX IF NOT EXISTS idx_rag_chunks_doc_key_chunk_index ON rag_chunks(doc_key, chunk_index);
+
+CREATE TABLE IF NOT EXISTS uploaded_documents (
+  doc_id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL DEFAULT 'default',
+  owner_operator_id TEXT NOT NULL DEFAULT '',
+  owner_role TEXT NOT NULL DEFAULT '',
+  filename TEXT NOT NULL DEFAULT '',
+  sha256 TEXT NOT NULL DEFAULT '',
+  byte_size INTEGER NOT NULL DEFAULT 0,
+  page_count INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'queued',
+  error TEXT NOT NULL DEFAULT '',
+  chunk_count INTEGER NOT NULL DEFAULT 0,
+  acl_roles TEXT NOT NULL DEFAULT '',
+  uploaded_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(tenant_id, owner_operator_id, sha256)
+);
 
 CREATE TABLE IF NOT EXISTS rag_meta (
   key TEXT PRIMARY KEY,

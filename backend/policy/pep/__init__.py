@@ -1,5 +1,10 @@
 """Policy Enforcement Point (PEP) package."""
-from .ingestion import authorize_ingestion, enforce_ingestion_documents, tag_document_access
+from .ingestion import (
+    authorize_ingestion,
+    authorize_pdf_upload,
+    enforce_ingestion_documents,
+    tag_document_access,
+)
 from .output import enforce_output_policy
 from .input import enforce_crm_access, enforce_rag_search, enforce_sql_query, get_health_status
 from .retrieval import execute_projected_sql, retrieve_scoped_chunks
@@ -18,6 +23,7 @@ from .session import (
 __all__ = [
     "SESSION_COOKIE_NAME",
     "authorize_ingestion",
+    "authorize_pdf_upload",
     "authorize_request",
     "create_session_token",
     "enforce_crm_access",

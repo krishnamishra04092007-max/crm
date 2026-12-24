@@ -9,7 +9,8 @@
           "promotions",
           "monthly_sales",
           "customer_segments",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Your question matches multiple categories: Home & Kitchen, Smart Home & IoT. Which category would you like to see?",
         "audit_id": "<MASKED>",
@@ -51,12 +52,12 @@
           "embed": "nomic-embed-text:latest",
           "llm": "gemma4:e4b"
         },
-        "reason": "Role 'analyst' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, schema].",
+        "reason": "Role 'analyst' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf].",
         "resource": "rag_chunks:analyst_scope",
         "role": "analyst",
         "steps": [
           {
-            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
             "label": "RBAC Policy Check (analyst)",
             "status": "complete"
           }
@@ -71,7 +72,8 @@
             "promotions",
             "monthly_sales",
             "customer_segments",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "event": "meta",
           "route": "clarification",
@@ -94,7 +96,7 @@
           ],
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (analyst)",
               "status": "complete"
             }
@@ -111,7 +113,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (analyst)",
               "status": "complete"
             }
@@ -132,7 +134,8 @@
           "promotions",
           "monthly_sales",
           "customer_segments",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Grounded summary for analyst.",
         "audit_id": "<MASKED>",
@@ -342,12 +345,12 @@
           "query_id": "category_sales_summary",
           "row_count": 9
         },
-        "reason": "Role 'analyst' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, schema].",
+        "reason": "Role 'analyst' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf].",
         "resource": "rag_chunks:analyst_scope",
         "role": "analyst",
         "steps": [
           {
-            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
             "label": "RBAC Policy Check (analyst)",
             "status": "complete"
           },
@@ -447,7 +450,8 @@
             "promotions",
             "monthly_sales",
             "customer_segments",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "blocks": [
             {
@@ -639,7 +643,7 @@
           ],
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (analyst)",
               "status": "complete"
             },
@@ -747,7 +751,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (analyst)",
               "status": "complete"
             },
@@ -788,7 +792,8 @@
           "promotions",
           "monthly_sales",
           "customer_segments",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Grounded summary for analyst.",
         "audit_id": "<MASKED>",
@@ -1317,12 +1322,12 @@
           "query_id": "public_catalog",
           "row_count": 36
         },
-        "reason": "Role 'analyst' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, schema].",
+        "reason": "Role 'analyst' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf].",
         "resource": "rag_chunks:analyst_scope",
         "role": "analyst",
         "steps": [
           {
-            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
             "label": "RBAC Policy Check (analyst)",
             "status": "complete"
           },
@@ -1769,7 +1774,8 @@
           "promotions",
           "monthly_sales",
           "customer_segments",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Grounded summary for analyst.",
         "audit_id": "<MASKED>",
@@ -2298,12 +2304,12 @@
           "query_id": "public_catalog",
           "row_count": 36
         },
-        "reason": "Role 'analyst' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, schema].",
+        "reason": "Role 'analyst' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf].",
         "resource": "rag_chunks:analyst_scope",
         "role": "analyst",
         "steps": [
           {
-            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
             "label": "RBAC Policy Check (analyst)",
             "status": "complete"
           },
@@ -2750,7 +2756,8 @@
             "promotions",
             "monthly_sales",
             "customer_segments",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "blocks": [
             {
@@ -3261,7 +3268,7 @@
           ],
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (analyst)",
               "status": "complete"
             },
@@ -3721,7 +3728,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (analyst)",
               "status": "complete"
             },
@@ -3760,7 +3767,8 @@
             "promotions",
             "monthly_sales",
             "customer_segments",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "blocks": [
             {
@@ -4271,7 +4279,7 @@
           ],
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (analyst)",
               "status": "complete"
             },
@@ -4741,7 +4749,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (analyst)",
               "status": "complete"
             },
@@ -4782,7 +4790,8 @@
           "promotions",
           "monthly_sales",
           "customer_segments",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Grounded summary for analyst.",
         "audit_id": "<MASKED>",
@@ -4925,12 +4934,12 @@
           "query_id": "crm_deals",
           "row_count": 6
         },
-        "reason": "Role 'analyst' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, schema].",
+        "reason": "Role 'analyst' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf].",
         "resource": "rag_chunks:analyst_scope",
         "role": "analyst",
         "steps": [
           {
-            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
             "label": "RBAC Policy Check (analyst)",
             "status": "complete"
           },
@@ -5012,7 +5021,8 @@
             "promotions",
             "monthly_sales",
             "customer_segments",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "blocks": [
             {
@@ -5137,7 +5147,7 @@
           ],
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (analyst)",
               "status": "complete"
             },
@@ -5227,7 +5237,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (analyst)",
               "status": "complete"
             },
@@ -5268,7 +5278,8 @@
           "promotions",
           "monthly_sales",
           "customer_segments",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Sales are steady based on historical data.\nEstimate based on 12 months of data; treat as indicative, not a guarantee.\n\nCalculated baseline: $30,113.18 (range $24,720.91 to $35,505.45). Note: the model's figure was outside the expected range.",
         "audit_id": "<MASKED>",
@@ -5450,12 +5461,12 @@
           "query_id": "category_sales_summary",
           "row_count": 9
         },
-        "reason": "Role 'analyst' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, schema].",
+        "reason": "Role 'analyst' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf].",
         "resource": "rag_chunks:analyst_scope",
         "role": "analyst",
         "steps": [
           {
-            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
             "label": "RBAC Policy Check (analyst)",
             "status": "complete"
           },
@@ -5555,7 +5566,8 @@
             "promotions",
             "monthly_sales",
             "customer_segments",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "blocks": [
             {
@@ -5734,7 +5746,7 @@
           "sources": [],
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (analyst)",
               "status": "complete"
             },
@@ -5838,7 +5850,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (analyst)",
               "status": "complete"
             },
@@ -5879,7 +5891,8 @@
           "promotions",
           "monthly_sales",
           "customer_segments",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Hello analyst, how can I help today?",
         "audit_id": "<MASKED>",
@@ -5890,7 +5903,7 @@
           "embed": "nomic-embed-text:latest",
           "llm": "mocked-llm"
         },
-        "reason": "Role 'analyst' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, schema].",
+        "reason": "Role 'analyst' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf].",
         "resource": "rag_chunks:analyst_scope",
         "role": "analyst",
         "steps": [],
@@ -5904,7 +5917,8 @@
             "promotions",
             "monthly_sales",
             "customer_segments",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "event": "meta",
           "route": "chat:greeting",
@@ -5937,7 +5951,8 @@
           "promotions",
           "monthly_sales",
           "customer_segments",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Here is the Category Sales Summary summary (9 rows):\n- **units sold**: total=1,056; best month=2026-11 (218); worst month=2026-04 (81); latest=2026-12 (month to date (partial)) (56); MoM change (2026-11 -> 2026-12): -162 (-74.31%).\n- **total revenue**: total=$185,296.82; best month=2026-11 ($32,644.77); worst month=2026-04 ($12,152.15); latest=2026-12 (month to date (partial)) ($13,435.73); MoM change (2026-11 -> 2026-12): -$19,209.04 (-58.84%).",
         "audit_id": "<MASKED>",
@@ -6147,12 +6162,12 @@
           "query_id": "category_sales_summary",
           "row_count": 9
         },
-        "reason": "Role 'analyst' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, schema].",
+        "reason": "Role 'analyst' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf].",
         "resource": "rag_chunks:analyst_scope",
         "role": "analyst",
         "steps": [
           {
-            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
             "label": "RBAC Policy Check (analyst)",
             "status": "complete"
           },
@@ -6247,7 +6262,8 @@
             "promotions",
             "monthly_sales",
             "customer_segments",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "blocks": [
             {
@@ -6439,7 +6455,7 @@
           ],
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (analyst)",
               "status": "complete"
             },
@@ -6547,7 +6563,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (analyst)",
               "status": "complete"
             },
@@ -6583,7 +6599,8 @@
           "promotions",
           "monthly_sales",
           "customer_segments",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Grounded summary for analyst.",
         "audit_id": "<MASKED>",
@@ -7112,12 +7129,12 @@
           "query_id": "public_catalog",
           "row_count": 36
         },
-        "reason": "Role 'analyst' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, schema].",
+        "reason": "Role 'analyst' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf].",
         "resource": "rag_chunks:analyst_scope",
         "role": "analyst",
         "steps": [
           {
-            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
             "label": "RBAC Policy Check (analyst)",
             "status": "complete"
           },
@@ -7564,7 +7581,8 @@
             "promotions",
             "monthly_sales",
             "customer_segments",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "blocks": [
             {
@@ -8075,7 +8093,7 @@
           ],
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (analyst)",
               "status": "complete"
             },
@@ -8535,7 +8553,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (analyst)",
               "status": "complete"
             },
@@ -8621,7 +8639,8 @@
           "promotions",
           "monthly_sales",
           "customer_segments",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "I don't have a category called \"toys\". Available categories are: Apparel, Beauty & Personal Care, Electronics, Fitness & Outdoors, Home & Kitchen, Office & Workspace, Smart Home & IoT, Travel & Luggage. Which category would you like to see?",
         "audit_id": "<MASKED>",
@@ -8663,12 +8682,12 @@
           "embed": "nomic-embed-text:latest",
           "llm": "gemma4:e4b"
         },
-        "reason": "Role 'analyst' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, schema].",
+        "reason": "Role 'analyst' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf].",
         "resource": "rag_chunks:analyst_scope",
         "role": "analyst",
         "steps": [
           {
-            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
             "label": "RBAC Policy Check (analyst)",
             "status": "complete"
           }
@@ -8683,7 +8702,8 @@
             "promotions",
             "monthly_sales",
             "customer_segments",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "event": "meta",
           "route": "clarification",
@@ -8706,7 +8726,7 @@
           ],
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (analyst)",
               "status": "complete"
             }
@@ -8723,7 +8743,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (analyst)",
               "status": "complete"
             }
@@ -8746,7 +8766,8 @@
           "promotions",
           "monthly_sales",
           "customer_segments",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Not enough complete monthly history to forecast Category Revenue (found 1 complete months; at least 4 are required). Showing the available historical data only.",
         "audit_id": "<MASKED>",
@@ -8796,12 +8817,12 @@
           "embed": "skipped",
           "llm": "gemma4:e4b"
         },
-        "reason": "Role 'analyst' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, schema].",
+        "reason": "Role 'analyst' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf].",
         "resource": "rag_chunks:analyst_scope",
         "role": "analyst",
         "steps": [
           {
-            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
             "label": "RBAC Policy Check (analyst)",
             "status": "complete"
           },
@@ -8838,7 +8859,8 @@
             "promotions",
             "monthly_sales",
             "customer_segments",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "blocks": [
             {
@@ -8885,7 +8907,7 @@
           "sources": [],
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (analyst)",
               "status": "complete"
             },
@@ -8924,7 +8946,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (analyst)",
               "status": "complete"
             },
@@ -8948,7 +8970,8 @@
           "product",
           "promotions",
           "monthly_sales",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Not enough complete monthly history to forecast Category Revenue (found 1 complete months; at least 4 are required). Showing the available historical data only.",
         "audit_id": "<MASKED>",
@@ -8998,12 +9021,12 @@
           "embed": "skipped",
           "llm": "gemma4:e4b"
         },
-        "reason": "Role 'intern' permitted to search doc_types=[product, promotions, monthly_sales, schema].",
+        "reason": "Role 'intern' permitted to search doc_types=[product, promotions, monthly_sales, schema, uploaded_pdf].",
         "resource": "rag_chunks:intern_scope",
         "role": "intern",
         "steps": [
           {
-            "detail": "Scope: product, promotions, monthly_sales, schema",
+            "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
             "label": "RBAC Policy Check (intern)",
             "status": "complete"
           },
@@ -9038,7 +9061,8 @@
             "product",
             "promotions",
             "monthly_sales",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "blocks": [
             {
@@ -9085,7 +9109,7 @@
           "sources": [],
           "steps": [
             {
-              "detail": "Scope: product, promotions, monthly_sales, schema",
+              "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
               "label": "RBAC Policy Check (intern)",
               "status": "complete"
             },
@@ -9124,7 +9148,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, promotions, monthly_sales, schema",
+              "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
               "label": "RBAC Policy Check (intern)",
               "status": "complete"
             },
@@ -9152,7 +9176,8 @@
           "customer_segments",
           "customer_pii",
           "payments",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Not enough complete monthly history to forecast Category Revenue (found 1 complete months; at least 4 are required). Showing the available historical data only.",
         "audit_id": "<MASKED>",
@@ -9202,12 +9227,12 @@
           "embed": "skipped",
           "llm": "gemma4:e4b"
         },
-        "reason": "Role 'manager' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema].",
+        "reason": "Role 'manager' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf].",
         "resource": "rag_chunks:manager_scope",
         "role": "manager",
         "steps": [
           {
-            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
             "label": "RBAC Policy Check (manager)",
             "status": "complete"
           },
@@ -9246,7 +9271,8 @@
             "customer_segments",
             "customer_pii",
             "payments",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "blocks": [
             {
@@ -9293,7 +9319,7 @@
           "sources": [],
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (manager)",
               "status": "complete"
             },
@@ -9332,7 +9358,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (manager)",
               "status": "complete"
             },
@@ -9358,7 +9384,8 @@
           "product",
           "promotions",
           "monthly_sales",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Your question matches multiple categories: Home & Kitchen, Smart Home & IoT. Which category would you like to see?",
         "audit_id": "<MASKED>",
@@ -9400,12 +9427,12 @@
           "embed": "nomic-embed-text:latest",
           "llm": "gemma4:e4b"
         },
-        "reason": "Role 'intern' permitted to search doc_types=[product, promotions, monthly_sales, schema].",
+        "reason": "Role 'intern' permitted to search doc_types=[product, promotions, monthly_sales, schema, uploaded_pdf].",
         "resource": "rag_chunks:intern_scope",
         "role": "intern",
         "steps": [
           {
-            "detail": "Scope: product, promotions, monthly_sales, schema",
+            "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
             "label": "RBAC Policy Check (intern)",
             "status": "complete"
           }
@@ -9418,7 +9445,8 @@
             "product",
             "promotions",
             "monthly_sales",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "event": "meta",
           "route": "clarification",
@@ -9441,7 +9469,7 @@
           ],
           "steps": [
             {
-              "detail": "Scope: product, promotions, monthly_sales, schema",
+              "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
               "label": "RBAC Policy Check (intern)",
               "status": "complete"
             }
@@ -9458,7 +9486,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, promotions, monthly_sales, schema",
+              "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
               "label": "RBAC Policy Check (intern)",
               "status": "complete"
             }
@@ -9477,7 +9505,8 @@
           "product",
           "promotions",
           "monthly_sales",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Grounded summary for intern.",
         "audit_id": "<MASKED>",
@@ -9687,12 +9716,12 @@
           "query_id": "category_sales_summary",
           "row_count": 9
         },
-        "reason": "Role 'intern' permitted to search doc_types=[product, promotions, monthly_sales, schema].",
+        "reason": "Role 'intern' permitted to search doc_types=[product, promotions, monthly_sales, schema, uploaded_pdf].",
         "resource": "rag_chunks:intern_scope",
         "role": "intern",
         "steps": [
           {
-            "detail": "Scope: product, promotions, monthly_sales, schema",
+            "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
             "label": "RBAC Policy Check (intern)",
             "status": "complete"
           },
@@ -9790,7 +9819,8 @@
             "product",
             "promotions",
             "monthly_sales",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "blocks": [
             {
@@ -9982,7 +10012,7 @@
           ],
           "steps": [
             {
-              "detail": "Scope: product, promotions, monthly_sales, schema",
+              "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
               "label": "RBAC Policy Check (intern)",
               "status": "complete"
             },
@@ -10090,7 +10120,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, promotions, monthly_sales, schema",
+              "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
               "label": "RBAC Policy Check (intern)",
               "status": "complete"
             },
@@ -10129,7 +10159,8 @@
           "product",
           "promotions",
           "monthly_sales",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Grounded summary for intern.",
         "audit_id": "<MASKED>",
@@ -10544,12 +10575,12 @@
           "query_id": "public_catalog",
           "row_count": 36
         },
-        "reason": "Role 'intern' permitted to search doc_types=[product, promotions, monthly_sales, schema].",
+        "reason": "Role 'intern' permitted to search doc_types=[product, promotions, monthly_sales, schema, uploaded_pdf].",
         "resource": "rag_chunks:intern_scope",
         "role": "intern",
         "steps": [
           {
-            "detail": "Scope: product, promotions, monthly_sales, schema",
+            "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
             "label": "RBAC Policy Check (intern)",
             "status": "complete"
           },
@@ -10883,7 +10914,8 @@
           "product",
           "promotions",
           "monthly_sales",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Grounded summary for intern.",
         "audit_id": "<MASKED>",
@@ -11298,12 +11330,12 @@
           "query_id": "public_catalog",
           "row_count": 36
         },
-        "reason": "Role 'intern' permitted to search doc_types=[product, promotions, monthly_sales, schema].",
+        "reason": "Role 'intern' permitted to search doc_types=[product, promotions, monthly_sales, schema, uploaded_pdf].",
         "resource": "rag_chunks:intern_scope",
         "role": "intern",
         "steps": [
           {
-            "detail": "Scope: product, promotions, monthly_sales, schema",
+            "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
             "label": "RBAC Policy Check (intern)",
             "status": "complete"
           },
@@ -11637,7 +11669,8 @@
             "product",
             "promotions",
             "monthly_sales",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "blocks": [
             {
@@ -12034,7 +12067,7 @@
           ],
           "steps": [
             {
-              "detail": "Scope: product, promotions, monthly_sales, schema",
+              "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
               "label": "RBAC Policy Check (intern)",
               "status": "complete"
             },
@@ -12380,7 +12413,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, promotions, monthly_sales, schema",
+              "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
               "label": "RBAC Policy Check (intern)",
               "status": "complete"
             },
@@ -12417,7 +12450,8 @@
             "product",
             "promotions",
             "monthly_sales",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "blocks": [
             {
@@ -12814,7 +12848,7 @@
           ],
           "steps": [
             {
-              "detail": "Scope: product, promotions, monthly_sales, schema",
+              "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
               "label": "RBAC Policy Check (intern)",
               "status": "complete"
             },
@@ -13170,7 +13204,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, promotions, monthly_sales, schema",
+              "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
               "label": "RBAC Policy Check (intern)",
               "status": "complete"
             },
@@ -13209,7 +13243,8 @@
           "product",
           "promotions",
           "monthly_sales",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Grounded summary for intern.",
         "audit_id": "<MASKED>",
@@ -13352,12 +13387,12 @@
           "query_id": "crm_deals",
           "row_count": 6
         },
-        "reason": "Role 'intern' permitted to search doc_types=[product, promotions, monthly_sales, schema].",
+        "reason": "Role 'intern' permitted to search doc_types=[product, promotions, monthly_sales, schema, uploaded_pdf].",
         "resource": "rag_chunks:intern_scope",
         "role": "intern",
         "steps": [
           {
-            "detail": "Scope: product, promotions, monthly_sales, schema",
+            "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
             "label": "RBAC Policy Check (intern)",
             "status": "complete"
           },
@@ -13437,7 +13472,8 @@
             "product",
             "promotions",
             "monthly_sales",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "blocks": [
             {
@@ -13562,7 +13598,7 @@
           ],
           "steps": [
             {
-              "detail": "Scope: product, promotions, monthly_sales, schema",
+              "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
               "label": "RBAC Policy Check (intern)",
               "status": "complete"
             },
@@ -13652,7 +13688,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, promotions, monthly_sales, schema",
+              "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
               "label": "RBAC Policy Check (intern)",
               "status": "complete"
             },
@@ -13691,7 +13727,8 @@
           "product",
           "promotions",
           "monthly_sales",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Sales are steady based on historical data.\nEstimate based on 12 months of data; treat as indicative, not a guarantee.\n\nCalculated baseline: $30,113.18 (range $24,720.91 to $35,505.45). Note: the model's figure was outside the expected range.",
         "audit_id": "<MASKED>",
@@ -13873,12 +13910,12 @@
           "query_id": "category_sales_summary",
           "row_count": 9
         },
-        "reason": "Role 'intern' permitted to search doc_types=[product, promotions, monthly_sales, schema].",
+        "reason": "Role 'intern' permitted to search doc_types=[product, promotions, monthly_sales, schema, uploaded_pdf].",
         "resource": "rag_chunks:intern_scope",
         "role": "intern",
         "steps": [
           {
-            "detail": "Scope: product, promotions, monthly_sales, schema",
+            "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
             "label": "RBAC Policy Check (intern)",
             "status": "complete"
           },
@@ -13976,7 +14013,8 @@
             "product",
             "promotions",
             "monthly_sales",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "blocks": [
             {
@@ -14155,7 +14193,7 @@
           "sources": [],
           "steps": [
             {
-              "detail": "Scope: product, promotions, monthly_sales, schema",
+              "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
               "label": "RBAC Policy Check (intern)",
               "status": "complete"
             },
@@ -14259,7 +14297,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, promotions, monthly_sales, schema",
+              "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
               "label": "RBAC Policy Check (intern)",
               "status": "complete"
             },
@@ -14298,7 +14336,8 @@
           "product",
           "promotions",
           "monthly_sales",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Hello intern, how can I help today?",
         "audit_id": "<MASKED>",
@@ -14309,7 +14348,7 @@
           "embed": "nomic-embed-text:latest",
           "llm": "mocked-llm"
         },
-        "reason": "Role 'intern' permitted to search doc_types=[product, promotions, monthly_sales, schema].",
+        "reason": "Role 'intern' permitted to search doc_types=[product, promotions, monthly_sales, schema, uploaded_pdf].",
         "resource": "rag_chunks:intern_scope",
         "role": "intern",
         "steps": [],
@@ -14321,7 +14360,8 @@
             "product",
             "promotions",
             "monthly_sales",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "event": "meta",
           "route": "chat:greeting",
@@ -14352,7 +14392,8 @@
           "product",
           "promotions",
           "monthly_sales",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Here is the Category Sales Summary summary (9 rows):\n- **units sold**: total=1,056; best month=2026-11 (218); worst month=2026-04 (81); latest=2026-12 (month to date (partial)) (56); MoM change (2026-11 -> 2026-12): -162 (-74.31%).\n- **total revenue**: total=$185,296.82; best month=2026-11 ($32,644.77); worst month=2026-04 ($12,152.15); latest=2026-12 (month to date (partial)) ($13,435.73); MoM change (2026-11 -> 2026-12): -$19,209.04 (-58.84%).",
         "audit_id": "<MASKED>",
@@ -14562,12 +14603,12 @@
           "query_id": "category_sales_summary",
           "row_count": 9
         },
-        "reason": "Role 'intern' permitted to search doc_types=[product, promotions, monthly_sales, schema].",
+        "reason": "Role 'intern' permitted to search doc_types=[product, promotions, monthly_sales, schema, uploaded_pdf].",
         "resource": "rag_chunks:intern_scope",
         "role": "intern",
         "steps": [
           {
-            "detail": "Scope: product, promotions, monthly_sales, schema",
+            "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
             "label": "RBAC Policy Check (intern)",
             "status": "complete"
           },
@@ -14660,7 +14701,8 @@
             "product",
             "promotions",
             "monthly_sales",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "blocks": [
             {
@@ -14852,7 +14894,7 @@
           ],
           "steps": [
             {
-              "detail": "Scope: product, promotions, monthly_sales, schema",
+              "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
               "label": "RBAC Policy Check (intern)",
               "status": "complete"
             },
@@ -14960,7 +15002,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, promotions, monthly_sales, schema",
+              "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
               "label": "RBAC Policy Check (intern)",
               "status": "complete"
             },
@@ -14994,7 +15036,8 @@
           "product",
           "promotions",
           "monthly_sales",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Grounded summary for intern.",
         "audit_id": "<MASKED>",
@@ -15409,12 +15452,12 @@
           "query_id": "public_catalog",
           "row_count": 36
         },
-        "reason": "Role 'intern' permitted to search doc_types=[product, promotions, monthly_sales, schema].",
+        "reason": "Role 'intern' permitted to search doc_types=[product, promotions, monthly_sales, schema, uploaded_pdf].",
         "resource": "rag_chunks:intern_scope",
         "role": "intern",
         "steps": [
           {
-            "detail": "Scope: product, promotions, monthly_sales, schema",
+            "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
             "label": "RBAC Policy Check (intern)",
             "status": "complete"
           },
@@ -15748,7 +15791,8 @@
             "product",
             "promotions",
             "monthly_sales",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "blocks": [
             {
@@ -16145,7 +16189,7 @@
           ],
           "steps": [
             {
-              "detail": "Scope: product, promotions, monthly_sales, schema",
+              "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
               "label": "RBAC Policy Check (intern)",
               "status": "complete"
             },
@@ -16491,7 +16535,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, promotions, monthly_sales, schema",
+              "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
               "label": "RBAC Policy Check (intern)",
               "status": "complete"
             },
@@ -16575,7 +16619,8 @@
           "product",
           "promotions",
           "monthly_sales",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "I don't have a category called \"toys\". Available categories are: Apparel, Beauty & Personal Care, Electronics, Fitness & Outdoors, Home & Kitchen, Office & Workspace, Smart Home & IoT, Travel & Luggage. Which category would you like to see?",
         "audit_id": "<MASKED>",
@@ -16617,12 +16662,12 @@
           "embed": "nomic-embed-text:latest",
           "llm": "gemma4:e4b"
         },
-        "reason": "Role 'intern' permitted to search doc_types=[product, promotions, monthly_sales, schema].",
+        "reason": "Role 'intern' permitted to search doc_types=[product, promotions, monthly_sales, schema, uploaded_pdf].",
         "resource": "rag_chunks:intern_scope",
         "role": "intern",
         "steps": [
           {
-            "detail": "Scope: product, promotions, monthly_sales, schema",
+            "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
             "label": "RBAC Policy Check (intern)",
             "status": "complete"
           }
@@ -16635,7 +16680,8 @@
             "product",
             "promotions",
             "monthly_sales",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "event": "meta",
           "route": "clarification",
@@ -16658,7 +16704,7 @@
           ],
           "steps": [
             {
-              "detail": "Scope: product, promotions, monthly_sales, schema",
+              "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
               "label": "RBAC Policy Check (intern)",
               "status": "complete"
             }
@@ -16675,7 +16721,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, promotions, monthly_sales, schema",
+              "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
               "label": "RBAC Policy Check (intern)",
               "status": "complete"
             }
@@ -16700,7 +16746,8 @@
           "customer_segments",
           "customer_pii",
           "payments",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Your question matches multiple categories: Home & Kitchen, Smart Home & IoT. Which category would you like to see?",
         "audit_id": "<MASKED>",
@@ -16742,12 +16789,12 @@
           "embed": "nomic-embed-text:latest",
           "llm": "gemma4:e4b"
         },
-        "reason": "Role 'manager' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema].",
+        "reason": "Role 'manager' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf].",
         "resource": "rag_chunks:manager_scope",
         "role": "manager",
         "steps": [
           {
-            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
             "label": "RBAC Policy Check (manager)",
             "status": "complete"
           }
@@ -16764,7 +16811,8 @@
             "customer_segments",
             "customer_pii",
             "payments",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "event": "meta",
           "route": "clarification",
@@ -16787,7 +16835,7 @@
           ],
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (manager)",
               "status": "complete"
             }
@@ -16804,7 +16852,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (manager)",
               "status": "complete"
             }
@@ -16827,7 +16875,8 @@
           "customer_segments",
           "customer_pii",
           "payments",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Grounded summary for manager.",
         "audit_id": "<MASKED>",
@@ -17037,12 +17086,12 @@
           "query_id": "category_sales_summary",
           "row_count": 9
         },
-        "reason": "Role 'manager' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema].",
+        "reason": "Role 'manager' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf].",
         "resource": "rag_chunks:manager_scope",
         "role": "manager",
         "steps": [
           {
-            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
             "label": "RBAC Policy Check (manager)",
             "status": "complete"
           },
@@ -17144,7 +17193,8 @@
             "customer_segments",
             "customer_pii",
             "payments",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "blocks": [
             {
@@ -17336,7 +17386,7 @@
           ],
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (manager)",
               "status": "complete"
             },
@@ -17444,7 +17494,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (manager)",
               "status": "complete"
             },
@@ -17487,7 +17537,8 @@
           "customer_segments",
           "customer_pii",
           "payments",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Grounded summary for manager.",
         "audit_id": "<MASKED>",
@@ -18054,12 +18105,12 @@
           "query_id": "public_catalog",
           "row_count": 36
         },
-        "reason": "Role 'manager' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema].",
+        "reason": "Role 'manager' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf].",
         "resource": "rag_chunks:manager_scope",
         "role": "manager",
         "steps": [
           {
-            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
             "label": "RBAC Policy Check (manager)",
             "status": "complete"
           },
@@ -18545,7 +18596,8 @@
           "customer_segments",
           "customer_pii",
           "payments",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Grounded summary for manager.",
         "audit_id": "<MASKED>",
@@ -19112,12 +19164,12 @@
           "query_id": "public_catalog",
           "row_count": 36
         },
-        "reason": "Role 'manager' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema].",
+        "reason": "Role 'manager' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf].",
         "resource": "rag_chunks:manager_scope",
         "role": "manager",
         "steps": [
           {
-            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
             "label": "RBAC Policy Check (manager)",
             "status": "complete"
           },
@@ -19603,7 +19655,8 @@
             "customer_segments",
             "customer_pii",
             "payments",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "blocks": [
             {
@@ -20152,7 +20205,7 @@
           ],
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (manager)",
               "status": "complete"
             },
@@ -20650,7 +20703,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (manager)",
               "status": "complete"
             },
@@ -20691,7 +20744,8 @@
             "customer_segments",
             "customer_pii",
             "payments",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "blocks": [
             {
@@ -21240,7 +21294,7 @@
           ],
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (manager)",
               "status": "complete"
             },
@@ -21748,7 +21802,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (manager)",
               "status": "complete"
             },
@@ -21791,7 +21845,8 @@
           "customer_segments",
           "customer_pii",
           "payments",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Grounded summary for manager.",
         "audit_id": "<MASKED>",
@@ -21934,12 +21989,12 @@
           "query_id": "crm_deals",
           "row_count": 6
         },
-        "reason": "Role 'manager' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema].",
+        "reason": "Role 'manager' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf].",
         "resource": "rag_chunks:manager_scope",
         "role": "manager",
         "steps": [
           {
-            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
             "label": "RBAC Policy Check (manager)",
             "status": "complete"
           },
@@ -22023,7 +22078,8 @@
             "customer_segments",
             "customer_pii",
             "payments",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "blocks": [
             {
@@ -22148,7 +22204,7 @@
           ],
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (manager)",
               "status": "complete"
             },
@@ -22238,7 +22294,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (manager)",
               "status": "complete"
             },
@@ -22281,7 +22337,8 @@
           "customer_segments",
           "customer_pii",
           "payments",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Sales are steady based on historical data.\nEstimate based on 12 months of data; treat as indicative, not a guarantee.\n\nCalculated baseline: $30,113.18 (range $24,720.91 to $35,505.45). Note: the model's figure was outside the expected range.",
         "audit_id": "<MASKED>",
@@ -22463,12 +22520,12 @@
           "query_id": "category_sales_summary",
           "row_count": 9
         },
-        "reason": "Role 'manager' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema].",
+        "reason": "Role 'manager' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf].",
         "resource": "rag_chunks:manager_scope",
         "role": "manager",
         "steps": [
           {
-            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
             "label": "RBAC Policy Check (manager)",
             "status": "complete"
           },
@@ -22570,7 +22627,8 @@
             "customer_segments",
             "customer_pii",
             "payments",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "blocks": [
             {
@@ -22749,7 +22807,7 @@
           "sources": [],
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (manager)",
               "status": "complete"
             },
@@ -22853,7 +22911,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (manager)",
               "status": "complete"
             },
@@ -22896,7 +22954,8 @@
           "customer_segments",
           "customer_pii",
           "payments",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Hello manager, how can I help today?",
         "audit_id": "<MASKED>",
@@ -22907,7 +22966,7 @@
           "embed": "nomic-embed-text:latest",
           "llm": "mocked-llm"
         },
-        "reason": "Role 'manager' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema].",
+        "reason": "Role 'manager' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf].",
         "resource": "rag_chunks:manager_scope",
         "role": "manager",
         "steps": [],
@@ -22923,7 +22982,8 @@
             "customer_segments",
             "customer_pii",
             "payments",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "event": "meta",
           "route": "chat:greeting",
@@ -22958,7 +23018,8 @@
           "customer_segments",
           "customer_pii",
           "payments",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Here is the Category Sales Summary summary (9 rows):\n- **units sold**: total=1,056; best month=2026-11 (218); worst month=2026-04 (81); latest=2026-12 (month to date (partial)) (56); MoM change (2026-11 -> 2026-12): -162 (-74.31%).\n- **total revenue**: total=$185,296.82; best month=2026-11 ($32,644.77); worst month=2026-04 ($12,152.15); latest=2026-12 (month to date (partial)) ($13,435.73); MoM change (2026-11 -> 2026-12): -$19,209.04 (-58.84%).",
         "audit_id": "<MASKED>",
@@ -23168,12 +23229,12 @@
           "query_id": "category_sales_summary",
           "row_count": 9
         },
-        "reason": "Role 'manager' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema].",
+        "reason": "Role 'manager' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf].",
         "resource": "rag_chunks:manager_scope",
         "role": "manager",
         "steps": [
           {
-            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
             "label": "RBAC Policy Check (manager)",
             "status": "complete"
           },
@@ -23270,7 +23331,8 @@
             "customer_segments",
             "customer_pii",
             "payments",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "blocks": [
             {
@@ -23462,7 +23524,7 @@
           ],
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (manager)",
               "status": "complete"
             },
@@ -23570,7 +23632,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (manager)",
               "status": "complete"
             },
@@ -23608,7 +23670,8 @@
           "customer_segments",
           "customer_pii",
           "payments",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Grounded summary for manager.",
         "audit_id": "<MASKED>",
@@ -24175,12 +24238,12 @@
           "query_id": "public_catalog",
           "row_count": 36
         },
-        "reason": "Role 'manager' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema].",
+        "reason": "Role 'manager' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf].",
         "resource": "rag_chunks:manager_scope",
         "role": "manager",
         "steps": [
           {
-            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
             "label": "RBAC Policy Check (manager)",
             "status": "complete"
           },
@@ -24666,7 +24729,8 @@
             "customer_segments",
             "customer_pii",
             "payments",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "blocks": [
             {
@@ -25215,7 +25279,7 @@
           ],
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (manager)",
               "status": "complete"
             },
@@ -25713,7 +25777,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (manager)",
               "status": "complete"
             },
@@ -25756,7 +25820,8 @@
           "customer_segments",
           "customer_pii",
           "payments",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Grounded summary for manager.",
         "audit_id": "<MASKED>",
@@ -26102,12 +26167,12 @@
           "query_id": "customer_pii",
           "row_count": 30
         },
-        "reason": "Role 'manager' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema].",
+        "reason": "Role 'manager' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf].",
         "resource": "rag_chunks:manager_scope",
         "role": "manager",
         "steps": [
           {
-            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
             "label": "RBAC Policy Check (manager)",
             "status": "complete"
           },
@@ -26428,7 +26493,8 @@
             "customer_segments",
             "customer_pii",
             "payments",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "blocks": [
             {
@@ -26756,7 +26822,7 @@
           ],
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (manager)",
               "status": "complete"
             },
@@ -27086,7 +27152,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (manager)",
               "status": "complete"
             },
@@ -27129,7 +27195,8 @@
           "customer_segments",
           "customer_pii",
           "payments",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "I don't have a category called \"toys\". Available categories are: Apparel, Beauty & Personal Care, Electronics, Fitness & Outdoors, Home & Kitchen, Office & Workspace, Smart Home & IoT, Travel & Luggage. Which category would you like to see?",
         "audit_id": "<MASKED>",
@@ -27171,12 +27238,12 @@
           "embed": "nomic-embed-text:latest",
           "llm": "gemma4:e4b"
         },
-        "reason": "Role 'manager' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema].",
+        "reason": "Role 'manager' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf].",
         "resource": "rag_chunks:manager_scope",
         "role": "manager",
         "steps": [
           {
-            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
             "label": "RBAC Policy Check (manager)",
             "status": "complete"
           }
@@ -27193,7 +27260,8 @@
             "customer_segments",
             "customer_pii",
             "payments",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "event": "meta",
           "route": "clarification",
@@ -27216,7 +27284,7 @@
           ],
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (manager)",
               "status": "complete"
             }
@@ -27233,7 +27301,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (manager)",
               "status": "complete"
             }
@@ -27256,7 +27324,8 @@
           "promotions",
           "monthly_sales",
           "customer_segments",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Here is the Category Sales Summary summary (9 rows):\n- **units sold**: total=1,056; best month=2026-11 (218); worst month=2026-04 (81); latest=2026-12 (month to date (partial)) (56); MoM change (2026-11 -> 2026-12): -162 (-74.31%).\n- **total revenue**: total=$185,296.82; best month=2026-11 ($32,644.77); worst month=2026-04 ($12,152.15); latest=2026-12 (month to date (partial)) ($13,435.73); MoM change (2026-11 -> 2026-12): -$19,209.04 (-58.84%).",
         "audit_id": "<MASKED>",
@@ -27466,12 +27535,12 @@
           "query_id": "category_sales_summary",
           "row_count": 9
         },
-        "reason": "Role 'analyst' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, schema].",
+        "reason": "Role 'analyst' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf].",
         "resource": "rag_chunks:analyst_scope",
         "role": "analyst",
         "steps": [
           {
-            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
             "label": "RBAC Policy Check (analyst)",
             "status": "complete"
           },
@@ -27571,7 +27640,8 @@
             "promotions",
             "monthly_sales",
             "customer_segments",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "blocks": [
             {
@@ -27763,7 +27833,7 @@
           ],
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (analyst)",
               "status": "complete"
             },
@@ -27871,7 +27941,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (analyst)",
               "status": "complete"
             },
@@ -27910,7 +27980,8 @@
           "product",
           "promotions",
           "monthly_sales",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Here is the Category Sales Summary summary (9 rows):\n- **units sold**: total=1,056; best month=2026-11 (218); worst month=2026-04 (81); latest=2026-12 (month to date (partial)) (56); MoM change (2026-11 -> 2026-12): -162 (-74.31%).\n- **total revenue**: total=$185,296.82; best month=2026-11 ($32,644.77); worst month=2026-04 ($12,152.15); latest=2026-12 (month to date (partial)) ($13,435.73); MoM change (2026-11 -> 2026-12): -$19,209.04 (-58.84%).",
         "audit_id": "<MASKED>",
@@ -28120,12 +28191,12 @@
           "query_id": "category_sales_summary",
           "row_count": 9
         },
-        "reason": "Role 'intern' permitted to search doc_types=[product, promotions, monthly_sales, schema].",
+        "reason": "Role 'intern' permitted to search doc_types=[product, promotions, monthly_sales, schema, uploaded_pdf].",
         "resource": "rag_chunks:intern_scope",
         "role": "intern",
         "steps": [
           {
-            "detail": "Scope: product, promotions, monthly_sales, schema",
+            "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
             "label": "RBAC Policy Check (intern)",
             "status": "complete"
           },
@@ -28223,7 +28294,8 @@
             "product",
             "promotions",
             "monthly_sales",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "blocks": [
             {
@@ -28415,7 +28487,7 @@
           ],
           "steps": [
             {
-              "detail": "Scope: product, promotions, monthly_sales, schema",
+              "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
               "label": "RBAC Policy Check (intern)",
               "status": "complete"
             },
@@ -28523,7 +28595,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, promotions, monthly_sales, schema",
+              "detail": "Scope: product, promotions, monthly_sales, schema, uploaded_pdf",
               "label": "RBAC Policy Check (intern)",
               "status": "complete"
             },
@@ -28566,7 +28638,8 @@
           "customer_segments",
           "customer_pii",
           "payments",
-          "schema"
+          "schema",
+          "uploaded_pdf"
         ],
         "answer": "Here is the Category Sales Summary summary (9 rows):\n- **units sold**: total=1,056; best month=2026-11 (218); worst month=2026-04 (81); latest=2026-12 (month to date (partial)) (56); MoM change (2026-11 -> 2026-12): -162 (-74.31%).\n- **total revenue**: total=$185,296.82; best month=2026-11 ($32,644.77); worst month=2026-04 ($12,152.15); latest=2026-12 (month to date (partial)) ($13,435.73); MoM change (2026-11 -> 2026-12): -$19,209.04 (-58.84%).",
         "audit_id": "<MASKED>",
@@ -28776,12 +28849,12 @@
           "query_id": "category_sales_summary",
           "row_count": 9
         },
-        "reason": "Role 'manager' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema].",
+        "reason": "Role 'manager' permitted to search doc_types=[product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf].",
         "resource": "rag_chunks:manager_scope",
         "role": "manager",
         "steps": [
           {
-            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+            "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
             "label": "RBAC Policy Check (manager)",
             "status": "complete"
           },
@@ -28883,7 +28956,8 @@
             "customer_segments",
             "customer_pii",
             "payments",
-            "schema"
+            "schema",
+            "uploaded_pdf"
           ],
           "blocks": [
             {
@@ -29075,7 +29149,7 @@
           ],
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (manager)",
               "status": "complete"
             },
@@ -29183,7 +29257,7 @@
           },
           "steps": [
             {
-              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema",
+              "detail": "Scope: product, product_ops, promotions, monthly_sales, customer_segments, customer_pii, payments, schema, uploaded_pdf",
               "label": "RBAC Policy Check (manager)",
               "status": "complete"
             },

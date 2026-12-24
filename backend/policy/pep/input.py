@@ -149,6 +149,7 @@ async def enforce_rag_search(
         decision=decision,
         top_k=top_k,
         doc_type=doc_type,
+        operator_id=operator_id,
     )
 
     audit_id = log_audit_event(

@@ -101,6 +101,7 @@ def enforce_output_policy(
             answer=answer,
             table=table,
             hits=hits,
+            operator_id=operator_id,
         )
         if not decision.allowed:
             reason = f"Output PEP blocked response: {decision.reason}"

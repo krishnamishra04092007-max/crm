@@ -46,6 +46,14 @@ Required and optional variables loaded by `python-dotenv`:
 | `FAST_LOOKUP_ENABLED` | Deterministic template answers for plain SQL analytics lookups | Defaults to `true`. |
 | `CACHE_ENABLED` | In-memory question-embedding and role-safe answer TTL caches | Defaults to `true`. |
 | `NUMBER_CHECK_MODE` | Number-grounding check for model answers (`replace`, `warn`, `off`) | Defaults to `replace`; replaces ungrounded figures with deterministic data. |
+| `PDF_MAX_BYTES` | Max uploaded PDF size in bytes | Defaults to `26214400` (25 MiB). |
+| `PDF_MAX_PAGES` | Max pages per uploaded PDF | Defaults to `200`. |
+| `PDF_EXTRACT_TIMEOUT_SECONDS` | PDF extraction timeout in seconds | Defaults to `60`. |
+| `PDF_OCR_ENABLED` | Enable PyMuPDF/Tesseract OCR on scanned pages | Defaults to `false`; scanned pages record `needs_ocr` + warning when disabled. |
+| `PDF_EMBED_BATCH_SIZE` | Embedding batch size for PDF chunks | Defaults to `32`. |
+| `TENANT_ID` | Active tenant isolation scope for RAG chunks & PDFs | Defaults to `default`. |
+
+> **License Note:** PDF extraction uses `pymupdf`, which is AGPL-licensed.
 
 ### 2. Python Backend Virtual Environment
 
@@ -97,6 +105,14 @@ python -m backend.ingestion.pipeline --run
 ```
 
 Re-embed all candidate chunks explicitly (required after merging the RAG indexing/prefix update so stored vectors include `search_document:` prefixes):
+
+### User-Uploaded PDF Ingestion
+
+`backend/ingestion/pdf_pipeline.py` (`ingest_pdf`, `list_uploaded_documents`, `delete_uploaded_document`) ingests user-uploaded PDFs into `uploaded_documents` and `rag_chunks` (`doc_type="uploaded_pdf"`, `source_table="uploaded_documents"`):
+
+- **Validation & Limits**: Checks `%PDF` magic bytes, rejects encrypted/password-protected PDFs, enforces `PDF_MAX_BYTES`, `PDF_MAX_PAGES`, and `PDF_EXTRACT_TIMEOUT_SECONDS`. Scanned pages without text are flagged `needs_ocr` unless `PDF_OCR_ENABLED=true` and Tesseract succeeds.
+- **Layout-Aware Chunking**: `pdf_chunker.py` tracks heading hierarchy (`Section: <path>`), preserves tables whole (splitting oversized tables by row with repeated headers), and splits legal clauses deterministically.
+- **Tenant & ACL Visibility**: Every retrieval (`keyword_search`, `vector_search`, in-memory mask, Retrieval PEP, Output PEP) enforces `tenant_id == TENANT_ID` and `(acl_roles == '' OR role in acl_roles OR owner_operator_id == operator_id)`. Default ACL grants access to the owner (`owner_operator_id`) and the domain's highest role.
 
 ```powershell
 python -m backend.ingestion.pipeline --run --force

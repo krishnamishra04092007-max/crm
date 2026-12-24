@@ -193,13 +193,42 @@ def build_provenance(
     number_check: str,
 ) -> dict[str, Any]:
     """Build provenance metadata strictly from PDP-projected table_data and hits."""
-    return {
+    prov: dict[str, Any] = {
         "query_id": table_data.get("query_id") if table_data else None,
         "columns": list(table_data.get("columns") or []) if table_data else [],
         "row_count": len(table_data.get("rows") or []) if table_data else 0,
         "chunks": [str(h["doc_key"]) for h in (hits or []) if isinstance(h, dict) and h.get("doc_key")],
         "number_check": number_check,
     }
+    citations: list[dict[str, Any]] = []
+    seen_cite: set[tuple[str, int, int, str]] = set()
+    for h in hits or []:
+        if not isinstance(h, dict) or h.get("doc_type") != "uploaded_pdf":
+            continue
+        meta = h.get("metadata") if isinstance(h.get("metadata"), dict) else {}
+        doc_id = str(meta.get("doc_id") or "")
+        filename = str(meta.get("filename") or "")
+        page_start = int(meta.get("page_start") or 1)
+        page_end = int(meta.get("page_end") or page_start)
+        section_path = str(meta.get("section_path") or "")
+        if not doc_id and not filename:
+            continue
+        key = (doc_id, page_start, page_end, section_path)
+        if key in seen_cite:
+            continue
+        seen_cite.add(key)
+        citations.append(
+            {
+                "doc_id": doc_id,
+                "filename": filename,
+                "page_start": page_start,
+                "page_end": page_end,
+                "section_path": section_path,
+            }
+        )
+    if citations:
+        prov["citations"] = citations
+    return prov
 
 
 def apply_number_grounding(

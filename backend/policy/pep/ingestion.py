@@ -43,6 +43,39 @@ def authorize_ingestion(role: str, operator_id: str | None = None, *, audit: boo
     return allowed
 
 
+def authorize_pdf_upload(
+    role: str,
+    filename: str,
+    byte_size: int,
+    *,
+    operator_id: str | None = None,
+    audit: bool = True,
+) -> str:
+    """Ingestion PEP for user-uploaded PDFs: any valid domain role may upload; reject unknown roles."""
+    cfg = get_domain_config()
+    norm = (role or "").strip().lower()
+    allowed = norm in cfg.roles
+    audit_role = norm if allowed else (cfg.roles[0] if cfg.roles else "intern")
+    reason = (
+        f"Role '{norm}' permitted to upload PDF '{filename}' ({byte_size} bytes)."
+        if allowed
+        else f"Unknown or unauthorized role '{role}' denied PDF upload."
+    )
+    if audit:
+        log_audit_event(
+            role=audit_role,
+            action="pdf_upload",
+            resource="uploaded_documents",
+            decision="ALLOW" if allowed else "DENY",
+            reason=reason,
+            request_detail=f"filename={filename}; size={byte_size}; operator={operator_id or ''}",
+            result_count=0,
+        )
+    if not allowed:
+        raise PermissionError(reason)
+    return norm
+
+
 def tag_document_access(doc_type: str, source_table: str) -> dict[str, Any]:
     cfg = get_domain_config()
     dt_cfg = cfg.doc_types.get(doc_type)

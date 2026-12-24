@@ -38,6 +38,7 @@ roles:
       - promotions
       - monthly_sales
       - schema
+      - uploaded_pdf
     allowed_schema_relations:
       - categories
       - products
@@ -81,6 +82,7 @@ roles:
       - monthly_sales
       - customer_segments
       - schema
+      - uploaded_pdf
     allowed_schema_relations:
       - categories
       - products
@@ -125,6 +127,7 @@ roles:
       - customer_pii
       - payments
       - schema
+      - uploaded_pdf
     allowed_schema_relations:
       - categories
       - products
@@ -167,6 +170,9 @@ doc_types:
   payments:
     sensitivity: restricted_financial
     allowed_roles: [manager]
+  uploaded_pdf:
+    sensitivity: role_filtered
+    allowed_roles: [intern, analyst, manager]
 
 tables:
   ecom_categories:
