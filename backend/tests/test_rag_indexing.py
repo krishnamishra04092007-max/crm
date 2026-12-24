@@ -149,6 +149,46 @@ class RagIndexingTests(unittest.TestCase):
                                 sql_ids,
                                 f"Cached mask mismatch for role={role}, op={op_id}, tenant={tenant}, doc_type={dt_param}",
                             )
+
+            # Verify exact role matching when role names contain LIKE wildcards '_' or '%'
+            conn.execute(
+                """
+                INSERT INTO rag_chunks
+                    (doc_key, doc_type, source_table, chunk_index, content, content_hash,
+                     embedding_model, embedding_json, metadata_json, tenant_id, acl_roles, owner_operator_id)
+                VALUES
+                    ('upload:wild1', 'uploaded_pdf', 'uploaded_documents', 0, 'wild 1', 'hw1', 'nomic-embed-text:latest', ?, '{}', 'default', 'role_a', 'op1'),
+                    ('upload:wild2', 'uploaded_pdf', 'uploaded_documents', 0, 'wild 2', 'hw2', 'nomic-embed-text:latest', ?, '{}', 'default', 'role%b', 'op2')
+                """,
+                (vec_json, vec_json),
+            )
+            conn.commit()
+            clear_embedding_cache()
+            cache = _get_cached_embeddings(conn)
+            for test_role in ("role_a", "roleXa", "role%b", "roleXb"):
+                where_sql, params, _ = _build_role_where_sql(
+                    doc_type="uploaded_pdf",
+                    allowed_doc_types=["uploaded_pdf"],
+                    role=test_role,
+                )
+                sql_ids = {
+                    int(r["chunk_id"])
+                    for r in conn.execute(f"SELECT chunk_id FROM rag_chunks WHERE {where_sql}", params).fetchall()
+                }
+                mask = _build_role_mask(
+                    cache["doc_types"],
+                    cache["source_tables"],
+                    doc_type="uploaded_pdf",
+                    allowed_doc_types=["uploaded_pdf"],
+                    tenant_ids=cache.get("tenant_ids"),
+                    acl_roles_arr=cache.get("acl_roles"),
+                    owner_operator_ids=cache.get("owner_operator_ids"),
+                    role=test_role,
+                )
+                cached_ids = {int(cid) for cid in cache["chunk_ids"][mask]}
+                self.assertEqual(cached_ids, sql_ids, f"Wildcard role mismatch for {test_role}")
+                if test_role in ("roleXa", "roleXb"):
+                    self.assertEqual(sql_ids, set())
         finally:
             conn.close()
 

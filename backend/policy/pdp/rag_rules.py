@@ -211,7 +211,7 @@ def evaluate_rag_output(
             if not is_hit_visible_to_caller(role, hit, operator_id=operator_id):
                 return _deny(
                     f"rag_chunks:{doc_type}",
-                    f"Role '{role}' is denied access to ACL-restricted hit '{hit.get('doc_key', 'unknown')}'.",
+                    "Response contained content you are not permitted to see.",
                 )
             content = hit.get("content")
             if content:

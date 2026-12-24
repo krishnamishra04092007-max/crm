@@ -6,6 +6,7 @@ from typing import Any
 from ...audit.logger import log_audit_event
 from ...domain import get_domain_config
 from ..pdp import evaluate_rag_output
+from ..pdp.rag_rules import is_hit_visible_to_caller
 
 
 def _safe_audit_deny(*, role: str, action: str, resource: str, reason: str, detail: str) -> int | None:
@@ -105,11 +106,20 @@ def enforce_output_policy(
         )
         if not decision.allowed:
             reason = f"Output PEP blocked response: {decision.reason}"
+            audit_reason = reason
+            if isinstance(hits, list):
+                denied_keys = [
+                    str(h.get("doc_key") or "unknown")
+                    for h in hits
+                    if isinstance(h, dict) and not is_hit_visible_to_caller(role, h, operator_id=operator_id)
+                ]
+                if denied_keys:
+                    audit_reason = f"{reason} [doc_key={','.join(denied_keys[:3])}]"
             audit_id = _safe_audit_deny(
                 role=decision.role,
                 action=action,
                 resource=decision.resource,
-                reason=reason,
+                reason=audit_reason,
                 detail=f"{prefix}output_pep_block",
             )
             return _build_blocked_payload(

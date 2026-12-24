@@ -68,6 +68,10 @@ class TTLCache:
             while len(self._data) > self.max_entries:
                 self._data.popitem(last=False)
 
+    def delete(self, key: Any) -> None:
+        with self._lock:
+            self._data.pop(key, None)
+
     def clear(self) -> None:
         with self._lock:
             self._data.clear()

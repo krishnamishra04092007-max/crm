@@ -706,8 +706,8 @@ def _build_role_where_sql(
     norm_op = (operator_id or "").strip()
     acl_parts = [f"COALESCE({prefix}acl_roles, '') = ''"]
     if norm_role:
-        acl_parts.append(f"',' || {prefix}acl_roles || ',' LIKE ?")
-        params.append(f"%,{norm_role},%")
+        acl_parts.append(f"instr(',' || lower({prefix}acl_roles) || ',', ?) > 0")
+        params.append(f",{norm_role},")
     if norm_op:
         acl_parts.append(f"{prefix}owner_operator_id = ?")
         params.append(norm_op)

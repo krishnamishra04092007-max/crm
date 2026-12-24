@@ -75,6 +75,22 @@ def _build_answer_cache_key(role: str, question: str, doc_type: str | None, top_
     return (role, normalize_question(question), doc_type or "", max(1, min(int(top_k or 3), 5)), get_rag_index_version(), get_domain_config_hash())
 
 
+def _payload_has_acl_hits(payload: dict[str, Any] | None) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    for h in payload.get("hits") or []:
+        if not isinstance(h, dict):
+            continue
+        if str(h.get("doc_type") or "").strip() == "uploaded_pdf":
+            return True
+        meta = h.get("metadata") if isinstance(h.get("metadata"), dict) else {}
+        acl_roles = h.get("acl_roles") if "acl_roles" in h else meta.get("acl_roles", "")
+        owner = h.get("owner_operator_id") if "owner_operator_id" in h else meta.get("owner_operator_id", "")
+        if str(acl_roles or "").strip() or str(owner or "").strip():
+            return True
+    return False
+
+
 def _should_cache_answer(
     *, question: str, history: list[dict[str, str]] | None, is_forecast: bool, crm_table: dict[str, Any] | None,
     llm_used: str, table_data: dict[str, Any] | None, checked_payload: dict[str, Any], was_replaced: bool = False,
@@ -84,6 +100,8 @@ def _should_cache_answer(
     if is_date_dependent_question(question) or llm_used == "fallback":
         return False
     if not checked_payload.get("allowed") or checked_payload.get("decision") != "ALLOW":
+        return False
+    if _payload_has_acl_hits(checked_payload):
         return False
     return not _table_includes_partial_month(table_data)
 
@@ -219,6 +237,9 @@ async def _run_pipeline(
     cache_key = _build_answer_cache_key(decision.role, question, doc_type, top_k) if cache_eligible_input else None
     if cache_key is not None:
         cached = ANSWER_CACHE.get(cache_key)
+        if cached is not None and _payload_has_acl_hits(cached):
+            ANSWER_CACHE.delete(cache_key)
+            cached = None
         if cached is not None:
             cached_payload = copy.deepcopy(cached)
             cached_table = cached_payload.get("table")
