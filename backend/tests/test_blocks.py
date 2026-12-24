@@ -208,12 +208,12 @@ class BlocksTests(unittest.TestCase):
         }
         expected = (
             "Computed facts (use these exact figures; do not recalculate extremes yourself):\n"
-            "- total_orders: total=590; best month=2026-11 (300); worst month=2026-10 (200); "
-            "latest=2026-12 (month to date (partial)) (90); MoM change (2026-11 -> 2026-12): -210 (-70.00%).\n"
-            "- unique_customers: latest=2026-12 (month to date (partial)) (60); MoM change (2026-11 -> 2026-12): -120 (-66.67%).\n"
-            "- net_merchandise_sales: total=$300,000.00; best month=2026-11 ($150,000.00); "
-            "worst month=2026-10 ($100,000.00); latest=2026-12 (month to date (partial)) ($50,000.00); "
-            "MoM change (2026-11 -> 2026-12): -$100,000.00 (-66.67%)."
+            "- total_orders: total (incl. month to date)=590; best month=2026-11 (300); worst month=2026-10 (200); "
+            "month to date, partial=2026-12 (90); MoM change (2026-10 -> 2026-11, complete months): +100 (+50.00%).\n"
+            "- unique_customers: month to date, partial=2026-12 (60); MoM change (2026-10 -> 2026-11, complete months): +60 (+50.00%).\n"
+            "- net_merchandise_sales: total (incl. month to date)=$300,000.00; best month=2026-11 ($150,000.00); "
+            "worst month=2026-10 ($100,000.00); month to date, partial=2026-12 ($50,000.00); "
+            "MoM change (2026-10 -> 2026-11, complete months): +$50,000.00 (+50.00%)."
         )
         self.assertEqual(compute_table_facts(table, today=date(2026, 12, 21)), expected)
 

@@ -113,26 +113,44 @@ def build_blocks(
 
     # 1. Metric cards (derived from shared compute_structured_table_facts)
     if primary_metric:
-        blocks.append(
-            {
-                "type": "metric",
-                "label": f"Latest {col_label}",
-                "value": _format_fact_val(primary_col, primary_metric["latest_val"]),
-                "detail": primary_metric["latest_label"],
-                "tone": "neutral",
-            }
-        )
+        if primary_metric["is_partial"]:
+            partial_ym = (primary_metric.get("partial_month") or primary_metric["latest_month"])[:7]
+            partial_v = (
+                primary_metric["partial_val"]
+                if primary_metric.get("partial_val") is not None
+                else primary_metric["latest_val"]
+            )
+            blocks.append(
+                {
+                    "type": "metric",
+                    "label": f"Month to date ({partial_ym})",
+                    "value": _format_fact_val(primary_col, partial_v),
+                    "detail": "partial month, not compared",
+                    "tone": "neutral",
+                }
+            )
+        else:
+            blocks.append(
+                {
+                    "type": "metric",
+                    "label": f"Latest {col_label}",
+                    "value": _format_fact_val(primary_col, primary_metric["latest_val"]),
+                    "detail": primary_metric["latest_label"],
+                    "tone": "neutral",
+                }
+            )
         if primary_metric["mom_diff"] is not None and primary_metric["mom_pct"] is not None:
             diff = primary_metric["mom_diff"]
             pct = primary_metric["mom_pct"]
             sign = "+" if diff >= 0 else ""
             tone = "up" if diff > 0 else ("down" if diff < 0 else "neutral")
+            mom_to = (primary_metric.get("mom_to_month") or primary_metric["latest_month"])[:7]
             blocks.append(
                 {
                     "type": "metric",
                     "label": "MoM Change",
                     "value": f"{sign}{pct:.2f}%",
-                    "detail": f"{primary_metric['prev_month'][:7]} -> {primary_metric['latest_month'][:7]} ({sign}{_format_fact_val(primary_col, diff)})",
+                    "detail": f"{primary_metric['prev_month'][:7]} -> {mom_to} ({sign}{_format_fact_val(primary_col, diff)})",
                     "tone": tone,
                 }
             )
@@ -150,16 +168,26 @@ def build_blocks(
                 avg_base = re.sub(r"^(?:Avg|Average)\s+", "", col_label, flags=re.I)
                 agg_label = f"Average {avg_base}"
                 agg_val = primary_metric["avg_val"]
+                agg_detail = (
+                    f"{len(primary_metric['completed_months'])} complete months"
+                    if primary_metric["is_partial"]
+                    else f"{len(structured['ordered_months'])} months"
+                )
             else:
                 total_base = re.sub(r"^Total\s+", "", col_label, flags=re.I)
                 agg_label = f"Total {total_base}"
                 agg_val = primary_metric["total_val"]
+                agg_detail = (
+                    f"{len(structured['ordered_months'])} months (incl. month to date)"
+                    if primary_metric["is_partial"]
+                    else f"{len(structured['ordered_months'])} months"
+                )
             blocks.append(
                 {
                     "type": "metric",
                     "label": agg_label,
                     "value": _format_fact_val(primary_col, agg_val),
-                    "detail": f"{len(structured['ordered_months'])} months",
+                    "detail": agg_detail,
                     "tone": "neutral",
                 }
             )
@@ -361,7 +389,7 @@ def validate_blocks(
                 for v in m_vals.values():
                     allowed_nums.append(float(v))
             for m in structured["metrics"]:
-                for key in ("latest_val", "mom_diff", "mom_pct", "total_val", "avg_val", "best_val", "worst_val"):
+                for key in ("latest_val", "partial_val", "mom_diff", "mom_pct", "total_val", "avg_val", "best_val", "worst_val"):
                     v = m.get(key)
                     if isinstance(v, (int, float)):
                         allowed_nums.append(float(v))
@@ -440,6 +468,10 @@ def validate_blocks(
                 if label.startswith(("latest ", "total ", "average ")):
                     col_part = label.split(" ", 1)[1]
                     if col_part not in allowed_col_labels:
+                        return False
+                elif label.startswith("month to date (") and label.endswith(")"):
+                    ym_part = label[len("month to date ("):-1].strip()
+                    if ym_part not in allowed_labels:
                         return False
                 elif label not in {"mom change", "best month"}:
                     return False

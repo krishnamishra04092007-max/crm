@@ -411,10 +411,22 @@ def compute_structured_table_facts(
                 latest_label = f"{latest_month[:7]} (month to date (partial))" if is_partial else latest_month[:7]
 
                 prev_month: str | None = None
+                mom_to_month: str | None = None
                 mom_diff: float | None = None
                 mom_pct: float | None = None
-                if len(ordered_months) >= 2:
+                partial_month: str | None = latest_month if is_partial else None
+                partial_val: float | None = latest_val if is_partial else None
+                if is_partial:
+                    if len(ordered_months) >= 3 and len(completed_months) >= 2:
+                        prev_month = completed_months[-2]
+                        mom_to_month = completed_months[-1]
+                        prev_val = by_month[prev_month][c]
+                        curr_val = by_month[mom_to_month][c]
+                        mom_diff = curr_val - prev_val
+                        mom_pct = ((mom_diff / prev_val) * 100.0) if prev_val else 0.0
+                elif len(ordered_months) >= 2:
                     prev_month = ordered_months[-2]
+                    mom_to_month = latest_month
                     prev_val = by_month[prev_month][c]
                     mom_diff = latest_val - prev_val
                     mom_pct = ((mom_diff / prev_val) * 100.0) if prev_val else 0.0
@@ -426,10 +438,13 @@ def compute_structured_table_facts(
                             "is_unique_count": True,
                             "is_avg_like": is_avg_like,
                             "is_partial": is_partial,
+                            "partial_month": partial_month,
+                            "partial_val": partial_val,
                             "latest_month": latest_month,
                             "latest_label": latest_label,
                             "latest_val": latest_val,
                             "prev_month": prev_month,
+                            "mom_to_month": mom_to_month,
                             "mom_diff": mom_diff,
                             "mom_pct": mom_pct,
                             "total_val": None,
@@ -444,6 +459,8 @@ def compute_structured_table_facts(
                     continue
 
                 total_val = sum(by_month[m][c] for m in ordered_months)
+                avg_months = completed_months if is_partial else ordered_months
+                avg_val = sum(by_month[m][c] for m in avg_months) / len(avg_months)
                 best_m = max(completed_months, key=lambda m: by_month[m][c])
                 worst_m = min(completed_months, key=lambda m: by_month[m][c])
                 metrics.append(
@@ -452,14 +469,17 @@ def compute_structured_table_facts(
                         "is_unique_count": False,
                         "is_avg_like": is_avg_like,
                         "is_partial": is_partial,
+                        "partial_month": partial_month,
+                        "partial_val": partial_val,
                         "latest_month": latest_month,
                         "latest_label": latest_label,
                         "latest_val": latest_val,
                         "prev_month": prev_month,
+                        "mom_to_month": mom_to_month,
                         "mom_diff": mom_diff,
                         "mom_pct": mom_pct,
                         "total_val": total_val,
-                        "avg_val": total_val / len(ordered_months),
+                        "avg_val": avg_val,
                         "best_month": best_m,
                         "best_val": by_month[best_m][c],
                         "worst_month": worst_m,
@@ -510,10 +530,37 @@ def compute_table_facts(table_data: dict[str, Any] | None, *, today: date | None
         mom_str = ""
         if m["prev_month"] is not None and m["mom_diff"] is not None and m["mom_pct"] is not None:
             sign = "+" if m["mom_diff"] >= 0 else ""
-            mom_str = (
-                f"; MoM change ({m['prev_month'][:7]} -> {m['latest_month'][:7]}): "
-                f"{sign}{_format_fact_val(c, m['mom_diff'])} ({sign}{m['mom_pct']:.2f}%)"
+            mom_to = (m.get("mom_to_month") or m["latest_month"])[:7]
+            if m["is_partial"]:
+                mom_str = (
+                    f"; MoM change ({m['prev_month'][:7]} -> {mom_to}, complete months): "
+                    f"{sign}{_format_fact_val(c, m['mom_diff'])} ({sign}{m['mom_pct']:.2f}%)"
+                )
+            else:
+                mom_str = (
+                    f"; MoM change ({m['prev_month'][:7]} -> {mom_to}): "
+                    f"{sign}{_format_fact_val(c, m['mom_diff'])} ({sign}{m['mom_pct']:.2f}%)"
+                )
+
+        if m["is_partial"]:
+            partial_ym = (m.get("partial_month") or m["latest_month"])[:7]
+            partial_v = m["partial_val"] if m.get("partial_val") is not None else m["latest_val"]
+            partial_str = f"month to date, partial={partial_ym} ({_format_fact_val(c, partial_v)})"
+            if m["is_unique_count"]:
+                lines.append(f"- {c}: {partial_str}{mom_str}.")
+                continue
+            agg_label = (
+                f"average (complete months)={_format_fact_val(c, m['avg_val'])}"
+                if m["is_avg_like"]
+                else f"total (incl. month to date)={_format_fact_val(c, m['total_val'])}"
             )
+            lines.append(
+                f"- {c}: {agg_label}; "
+                f"best month={m['best_month'][:7]} ({_format_fact_val(c, m['best_val'])}); "
+                f"worst month={m['worst_month'][:7]} ({_format_fact_val(c, m['worst_val'])}); "
+                f"{partial_str}{mom_str}."
+            )
+            continue
 
         if m["is_unique_count"]:
             lines.append(

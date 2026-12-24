@@ -46,6 +46,14 @@ from .grounding import apply_number_grounding, build_provenance
 from .intent import build_conversational_reply, detect_chat_intent
 
 
+def _build_answer_step(llm_used: str, *, default_detail: str) -> dict[str, str]:
+    if llm_used == "deterministic-lookup":
+        return {"label": "Computed from data", "status": "complete", "detail": "No model call (plain lookup)"}
+    if llm_used == "fallback":
+        return {"label": "Answer built from data (model unavailable)", "status": "complete", "detail": "Model did not respond"}
+    return {"label": f"LLM Answer · {llm_used}", "status": "complete", "detail": default_detail}
+
+
 def _table_includes_partial_month(table_data: dict[str, Any] | None) -> bool:
     if not table_data or not table_data.get("rows"):
         return False
@@ -688,7 +696,7 @@ async def _run_pipeline(
             )
             all_steps = [
                 *pre_steps,
-                {"label": f"LLM Answer · {llm_used}", "status": "complete", "detail": f"Forecast synthesis with {CHAT_MODEL}"},
+                _build_answer_step(llm_used, default_detail=f"Forecast synthesis with {CHAT_MODEL}"),
             ]
             if num_step:
                 all_steps.append(num_step)
@@ -901,14 +909,7 @@ async def _run_pipeline(
 
     all_steps = list(pre_steps)
     if hits or table_data:
-        if llm_used == "deterministic-lookup":
-            all_steps.append(
-                {"label": "Deterministic Lookup", "status": "complete", "detail": "Answered from computed SQL facts"}
-            )
-        else:
-            all_steps.append(
-                {"label": f"LLM Answer · {llm_used}", "status": "complete", "detail": f"Grounded synthesis with {CHAT_MODEL}"}
-            )
+        all_steps.append(_build_answer_step(llm_used, default_detail=f"Grounded synthesis with {CHAT_MODEL}"))
     if num_step:
         all_steps.append(num_step)
 

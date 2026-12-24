@@ -138,18 +138,18 @@
         "audit_id": "<MASKED>",
         "blocks": [
           {
-            "detail": "2026-12 (month to date (partial))",
-            "label": "Latest Total Revenue",
+            "detail": "partial month, not compared",
+            "label": "Month to date (2026-12)",
             "tone": "neutral",
             "type": "metric",
             "value": "$13,435.73"
           },
           {
-            "detail": "2026-11 -> 2026-12 (-$19,209.04)",
+            "detail": "2026-10 -> 2026-11 (+$13,464.09)",
             "label": "MoM Change",
-            "tone": "down",
+            "tone": "up",
             "type": "metric",
-            "value": "-58.84%"
+            "value": "+70.20%"
           },
           {
             "detail": "2026-11",
@@ -159,7 +159,7 @@
             "value": "$32,644.77"
           },
           {
-            "detail": "9 months",
+            "detail": "9 months (incl. month to date)",
             "label": "Total Revenue",
             "tone": "neutral",
             "type": "metric",
@@ -451,18 +451,18 @@
           ],
           "blocks": [
             {
-              "detail": "2026-12 (month to date (partial))",
-              "label": "Latest Total Revenue",
+              "detail": "partial month, not compared",
+              "label": "Month to date (2026-12)",
               "tone": "neutral",
               "type": "metric",
               "value": "$13,435.73"
             },
             {
-              "detail": "2026-11 -> 2026-12 (-$19,209.04)",
+              "detail": "2026-10 -> 2026-11 (+$13,464.09)",
               "label": "MoM Change",
-              "tone": "down",
+              "tone": "up",
               "type": "metric",
-              "value": "-58.84%"
+              "value": "+70.20%"
             },
             {
               "detail": "2026-11",
@@ -472,7 +472,7 @@
               "value": "$32,644.77"
             },
             {
-              "detail": "9 months",
+              "detail": "9 months (incl. month to date)",
               "label": "Total Revenue",
               "tone": "neutral",
               "type": "metric",
@@ -5939,22 +5939,22 @@
           "customer_segments",
           "schema"
         ],
-        "answer": "Here is the Category Sales Summary summary (9 rows):\n- **units sold**: total=1,056; best month=2026-11 (218); worst month=2026-04 (81); latest=2026-12 (month to date (partial)) (56); MoM change (2026-11 -> 2026-12): -162 (-74.31%).\n- **total revenue**: total=$185,296.82; best month=2026-11 ($32,644.77); worst month=2026-04 ($12,152.15); latest=2026-12 (month to date (partial)) ($13,435.73); MoM change (2026-11 -> 2026-12): -$19,209.04 (-58.84%).",
+        "answer": "Here is the Category Sales Summary summary (9 rows):\n- **units sold**: total (incl. month to date)=1,056; best month=2026-11 (218); worst month=2026-04 (81); month to date, partial=2026-12 (56); MoM change (2026-10 -> 2026-11, complete months): +63 (+40.65%).\n- **total revenue**: total (incl. month to date)=$185,296.82; best month=2026-11 ($32,644.77); worst month=2026-04 ($12,152.15); month to date, partial=2026-12 ($13,435.73); MoM change (2026-10 -> 2026-11, complete months): +$13,464.09 (+70.20%).",
         "audit_id": "<MASKED>",
         "blocks": [
           {
-            "detail": "2026-12 (month to date (partial))",
-            "label": "Latest Total Revenue",
+            "detail": "partial month, not compared",
+            "label": "Month to date (2026-12)",
             "tone": "neutral",
             "type": "metric",
             "value": "$13,435.73"
           },
           {
-            "detail": "2026-11 -> 2026-12 (-$19,209.04)",
+            "detail": "2026-10 -> 2026-11 (+$13,464.09)",
             "label": "MoM Change",
-            "tone": "down",
+            "tone": "up",
             "type": "metric",
-            "value": "-58.84%"
+            "value": "+70.20%"
           },
           {
             "detail": "2026-11",
@@ -5964,7 +5964,7 @@
             "value": "$32,644.77"
           },
           {
-            "detail": "9 months",
+            "detail": "9 months (incl. month to date)",
             "label": "Total Revenue",
             "tone": "neutral",
             "type": "metric",
@@ -6167,8 +6167,8 @@
             "status": "complete"
           },
           {
-            "detail": "Answered from computed SQL facts",
-            "label": "Deterministic Lookup",
+            "detail": "No model call (plain lookup)",
+            "label": "Computed from data",
             "status": "complete"
           }
         ],
@@ -6251,18 +6251,18 @@
           ],
           "blocks": [
             {
-              "detail": "2026-12 (month to date (partial))",
-              "label": "Latest Total Revenue",
+              "detail": "partial month, not compared",
+              "label": "Month to date (2026-12)",
               "tone": "neutral",
               "type": "metric",
               "value": "$13,435.73"
             },
             {
-              "detail": "2026-11 -> 2026-12 (-$19,209.04)",
+              "detail": "2026-10 -> 2026-11 (+$13,464.09)",
               "label": "MoM Change",
-              "tone": "down",
+              "tone": "up",
               "type": "metric",
-              "value": "-58.84%"
+              "value": "+70.20%"
             },
             {
               "detail": "2026-11",
@@ -6272,7 +6272,7 @@
               "value": "$32,644.77"
             },
             {
-              "detail": "9 months",
+              "detail": "9 months (incl. month to date)",
               "label": "Total Revenue",
               "tone": "neutral",
               "type": "metric",
@@ -6562,12 +6562,12 @@
               "status": "complete"
             },
             {
-              "detail": "Answered from computed SQL facts",
-              "label": "Deterministic Lookup",
+              "detail": "No model call (plain lookup)",
+              "label": "Computed from data",
               "status": "complete"
             }
           ],
-          "text": "Here is the Category Sales Summary summary (9 rows):\n- **units sold**: total=1,056; best month=2026-11 (218); worst month=2026-04 (81); latest=2026-12 (month to date (partial)) (56); MoM change (2026-11 -> 2026-12): -162 (-74.31%).\n- **total revenue**: total=$185,296.82; best month=2026-11 ($32,644.77); worst month=2026-04 ($12,152.15); latest=2026-12 (month to date (partial)) ($13,435.73); MoM change (2026-11 -> 2026-12): -$19,209.04 (-58.84%)."
+          "text": "Here is the Category Sales Summary summary (9 rows):\n- **units sold**: total (incl. month to date)=1,056; best month=2026-11 (218); worst month=2026-04 (81); month to date, partial=2026-12 (56); MoM change (2026-10 -> 2026-11, complete months): +63 (+40.65%).\n- **total revenue**: total (incl. month to date)=$185,296.82; best month=2026-11 ($32,644.77); worst month=2026-04 ($12,152.15); month to date, partial=2026-12 ($13,435.73); MoM change (2026-10 -> 2026-11, complete months): +$13,464.09 (+70.20%)."
         },
         {
           "event": "done"
@@ -9483,18 +9483,18 @@
         "audit_id": "<MASKED>",
         "blocks": [
           {
-            "detail": "2026-12 (month to date (partial))",
-            "label": "Latest Total Revenue",
+            "detail": "partial month, not compared",
+            "label": "Month to date (2026-12)",
             "tone": "neutral",
             "type": "metric",
             "value": "$13,435.73"
           },
           {
-            "detail": "2026-11 -> 2026-12 (-$19,209.04)",
+            "detail": "2026-10 -> 2026-11 (+$13,464.09)",
             "label": "MoM Change",
-            "tone": "down",
+            "tone": "up",
             "type": "metric",
-            "value": "-58.84%"
+            "value": "+70.20%"
           },
           {
             "detail": "2026-11",
@@ -9504,7 +9504,7 @@
             "value": "$32,644.77"
           },
           {
-            "detail": "9 months",
+            "detail": "9 months (incl. month to date)",
             "label": "Total Revenue",
             "tone": "neutral",
             "type": "metric",
@@ -9794,18 +9794,18 @@
           ],
           "blocks": [
             {
-              "detail": "2026-12 (month to date (partial))",
-              "label": "Latest Total Revenue",
+              "detail": "partial month, not compared",
+              "label": "Month to date (2026-12)",
               "tone": "neutral",
               "type": "metric",
               "value": "$13,435.73"
             },
             {
-              "detail": "2026-11 -> 2026-12 (-$19,209.04)",
+              "detail": "2026-10 -> 2026-11 (+$13,464.09)",
               "label": "MoM Change",
-              "tone": "down",
+              "tone": "up",
               "type": "metric",
-              "value": "-58.84%"
+              "value": "+70.20%"
             },
             {
               "detail": "2026-11",
@@ -9815,7 +9815,7 @@
               "value": "$32,644.77"
             },
             {
-              "detail": "9 months",
+              "detail": "9 months (incl. month to date)",
               "label": "Total Revenue",
               "tone": "neutral",
               "type": "metric",
@@ -14354,22 +14354,22 @@
           "monthly_sales",
           "schema"
         ],
-        "answer": "Here is the Category Sales Summary summary (9 rows):\n- **units sold**: total=1,056; best month=2026-11 (218); worst month=2026-04 (81); latest=2026-12 (month to date (partial)) (56); MoM change (2026-11 -> 2026-12): -162 (-74.31%).\n- **total revenue**: total=$185,296.82; best month=2026-11 ($32,644.77); worst month=2026-04 ($12,152.15); latest=2026-12 (month to date (partial)) ($13,435.73); MoM change (2026-11 -> 2026-12): -$19,209.04 (-58.84%).",
+        "answer": "Here is the Category Sales Summary summary (9 rows):\n- **units sold**: total (incl. month to date)=1,056; best month=2026-11 (218); worst month=2026-04 (81); month to date, partial=2026-12 (56); MoM change (2026-10 -> 2026-11, complete months): +63 (+40.65%).\n- **total revenue**: total (incl. month to date)=$185,296.82; best month=2026-11 ($32,644.77); worst month=2026-04 ($12,152.15); month to date, partial=2026-12 ($13,435.73); MoM change (2026-10 -> 2026-11, complete months): +$13,464.09 (+70.20%).",
         "audit_id": "<MASKED>",
         "blocks": [
           {
-            "detail": "2026-12 (month to date (partial))",
-            "label": "Latest Total Revenue",
+            "detail": "partial month, not compared",
+            "label": "Month to date (2026-12)",
             "tone": "neutral",
             "type": "metric",
             "value": "$13,435.73"
           },
           {
-            "detail": "2026-11 -> 2026-12 (-$19,209.04)",
+            "detail": "2026-10 -> 2026-11 (+$13,464.09)",
             "label": "MoM Change",
-            "tone": "down",
+            "tone": "up",
             "type": "metric",
-            "value": "-58.84%"
+            "value": "+70.20%"
           },
           {
             "detail": "2026-11",
@@ -14379,7 +14379,7 @@
             "value": "$32,644.77"
           },
           {
-            "detail": "9 months",
+            "detail": "9 months (incl. month to date)",
             "label": "Total Revenue",
             "tone": "neutral",
             "type": "metric",
@@ -14582,8 +14582,8 @@
             "status": "complete"
           },
           {
-            "detail": "Answered from computed SQL facts",
-            "label": "Deterministic Lookup",
+            "detail": "No model call (plain lookup)",
+            "label": "Computed from data",
             "status": "complete"
           }
         ],
@@ -14664,18 +14664,18 @@
           ],
           "blocks": [
             {
-              "detail": "2026-12 (month to date (partial))",
-              "label": "Latest Total Revenue",
+              "detail": "partial month, not compared",
+              "label": "Month to date (2026-12)",
               "tone": "neutral",
               "type": "metric",
               "value": "$13,435.73"
             },
             {
-              "detail": "2026-11 -> 2026-12 (-$19,209.04)",
+              "detail": "2026-10 -> 2026-11 (+$13,464.09)",
               "label": "MoM Change",
-              "tone": "down",
+              "tone": "up",
               "type": "metric",
-              "value": "-58.84%"
+              "value": "+70.20%"
             },
             {
               "detail": "2026-11",
@@ -14685,7 +14685,7 @@
               "value": "$32,644.77"
             },
             {
-              "detail": "9 months",
+              "detail": "9 months (incl. month to date)",
               "label": "Total Revenue",
               "tone": "neutral",
               "type": "metric",
@@ -14975,12 +14975,12 @@
               "status": "complete"
             },
             {
-              "detail": "Answered from computed SQL facts",
-              "label": "Deterministic Lookup",
+              "detail": "No model call (plain lookup)",
+              "label": "Computed from data",
               "status": "complete"
             }
           ],
-          "text": "Here is the Category Sales Summary summary (9 rows):\n- **units sold**: total=1,056; best month=2026-11 (218); worst month=2026-04 (81); latest=2026-12 (month to date (partial)) (56); MoM change (2026-11 -> 2026-12): -162 (-74.31%).\n- **total revenue**: total=$185,296.82; best month=2026-11 ($32,644.77); worst month=2026-04 ($12,152.15); latest=2026-12 (month to date (partial)) ($13,435.73); MoM change (2026-11 -> 2026-12): -$19,209.04 (-58.84%)."
+          "text": "Here is the Category Sales Summary summary (9 rows):\n- **units sold**: total (incl. month to date)=1,056; best month=2026-11 (218); worst month=2026-04 (81); month to date, partial=2026-12 (56); MoM change (2026-10 -> 2026-11, complete months): +63 (+40.65%).\n- **total revenue**: total (incl. month to date)=$185,296.82; best month=2026-11 ($32,644.77); worst month=2026-04 ($12,152.15); month to date, partial=2026-12 ($13,435.73); MoM change (2026-10 -> 2026-11, complete months): +$13,464.09 (+70.20%)."
         },
         {
           "event": "done"
@@ -16833,18 +16833,18 @@
         "audit_id": "<MASKED>",
         "blocks": [
           {
-            "detail": "2026-12 (month to date (partial))",
-            "label": "Latest Total Revenue",
+            "detail": "partial month, not compared",
+            "label": "Month to date (2026-12)",
             "tone": "neutral",
             "type": "metric",
             "value": "$13,435.73"
           },
           {
-            "detail": "2026-11 -> 2026-12 (-$19,209.04)",
+            "detail": "2026-10 -> 2026-11 (+$13,464.09)",
             "label": "MoM Change",
-            "tone": "down",
+            "tone": "up",
             "type": "metric",
-            "value": "-58.84%"
+            "value": "+70.20%"
           },
           {
             "detail": "2026-11",
@@ -16854,7 +16854,7 @@
             "value": "$32,644.77"
           },
           {
-            "detail": "9 months",
+            "detail": "9 months (incl. month to date)",
             "label": "Total Revenue",
             "tone": "neutral",
             "type": "metric",
@@ -17148,18 +17148,18 @@
           ],
           "blocks": [
             {
-              "detail": "2026-12 (month to date (partial))",
-              "label": "Latest Total Revenue",
+              "detail": "partial month, not compared",
+              "label": "Month to date (2026-12)",
               "tone": "neutral",
               "type": "metric",
               "value": "$13,435.73"
             },
             {
-              "detail": "2026-11 -> 2026-12 (-$19,209.04)",
+              "detail": "2026-10 -> 2026-11 (+$13,464.09)",
               "label": "MoM Change",
-              "tone": "down",
+              "tone": "up",
               "type": "metric",
-              "value": "-58.84%"
+              "value": "+70.20%"
             },
             {
               "detail": "2026-11",
@@ -17169,7 +17169,7 @@
               "value": "$32,644.77"
             },
             {
-              "detail": "9 months",
+              "detail": "9 months (incl. month to date)",
               "label": "Total Revenue",
               "tone": "neutral",
               "type": "metric",
@@ -22960,22 +22960,22 @@
           "payments",
           "schema"
         ],
-        "answer": "Here is the Category Sales Summary summary (9 rows):\n- **units sold**: total=1,056; best month=2026-11 (218); worst month=2026-04 (81); latest=2026-12 (month to date (partial)) (56); MoM change (2026-11 -> 2026-12): -162 (-74.31%).\n- **total revenue**: total=$185,296.82; best month=2026-11 ($32,644.77); worst month=2026-04 ($12,152.15); latest=2026-12 (month to date (partial)) ($13,435.73); MoM change (2026-11 -> 2026-12): -$19,209.04 (-58.84%).",
+        "answer": "Here is the Category Sales Summary summary (9 rows):\n- **units sold**: total (incl. month to date)=1,056; best month=2026-11 (218); worst month=2026-04 (81); month to date, partial=2026-12 (56); MoM change (2026-10 -> 2026-11, complete months): +63 (+40.65%).\n- **total revenue**: total (incl. month to date)=$185,296.82; best month=2026-11 ($32,644.77); worst month=2026-04 ($12,152.15); month to date, partial=2026-12 ($13,435.73); MoM change (2026-10 -> 2026-11, complete months): +$13,464.09 (+70.20%).",
         "audit_id": "<MASKED>",
         "blocks": [
           {
-            "detail": "2026-12 (month to date (partial))",
-            "label": "Latest Total Revenue",
+            "detail": "partial month, not compared",
+            "label": "Month to date (2026-12)",
             "tone": "neutral",
             "type": "metric",
             "value": "$13,435.73"
           },
           {
-            "detail": "2026-11 -> 2026-12 (-$19,209.04)",
+            "detail": "2026-10 -> 2026-11 (+$13,464.09)",
             "label": "MoM Change",
-            "tone": "down",
+            "tone": "up",
             "type": "metric",
-            "value": "-58.84%"
+            "value": "+70.20%"
           },
           {
             "detail": "2026-11",
@@ -22985,7 +22985,7 @@
             "value": "$32,644.77"
           },
           {
-            "detail": "9 months",
+            "detail": "9 months (incl. month to date)",
             "label": "Total Revenue",
             "tone": "neutral",
             "type": "metric",
@@ -23188,8 +23188,8 @@
             "status": "complete"
           },
           {
-            "detail": "Answered from computed SQL facts",
-            "label": "Deterministic Lookup",
+            "detail": "No model call (plain lookup)",
+            "label": "Computed from data",
             "status": "complete"
           }
         ],
@@ -23274,18 +23274,18 @@
           ],
           "blocks": [
             {
-              "detail": "2026-12 (month to date (partial))",
-              "label": "Latest Total Revenue",
+              "detail": "partial month, not compared",
+              "label": "Month to date (2026-12)",
               "tone": "neutral",
               "type": "metric",
               "value": "$13,435.73"
             },
             {
-              "detail": "2026-11 -> 2026-12 (-$19,209.04)",
+              "detail": "2026-10 -> 2026-11 (+$13,464.09)",
               "label": "MoM Change",
-              "tone": "down",
+              "tone": "up",
               "type": "metric",
-              "value": "-58.84%"
+              "value": "+70.20%"
             },
             {
               "detail": "2026-11",
@@ -23295,7 +23295,7 @@
               "value": "$32,644.77"
             },
             {
-              "detail": "9 months",
+              "detail": "9 months (incl. month to date)",
               "label": "Total Revenue",
               "tone": "neutral",
               "type": "metric",
@@ -23585,12 +23585,12 @@
               "status": "complete"
             },
             {
-              "detail": "Answered from computed SQL facts",
-              "label": "Deterministic Lookup",
+              "detail": "No model call (plain lookup)",
+              "label": "Computed from data",
               "status": "complete"
             }
           ],
-          "text": "Here is the Category Sales Summary summary (9 rows):\n- **units sold**: total=1,056; best month=2026-11 (218); worst month=2026-04 (81); latest=2026-12 (month to date (partial)) (56); MoM change (2026-11 -> 2026-12): -162 (-74.31%).\n- **total revenue**: total=$185,296.82; best month=2026-11 ($32,644.77); worst month=2026-04 ($12,152.15); latest=2026-12 (month to date (partial)) ($13,435.73); MoM change (2026-11 -> 2026-12): -$19,209.04 (-58.84%)."
+          "text": "Here is the Category Sales Summary summary (9 rows):\n- **units sold**: total (incl. month to date)=1,056; best month=2026-11 (218); worst month=2026-04 (81); month to date, partial=2026-12 (56); MoM change (2026-10 -> 2026-11, complete months): +63 (+40.65%).\n- **total revenue**: total (incl. month to date)=$185,296.82; best month=2026-11 ($32,644.77); worst month=2026-04 ($12,152.15); month to date, partial=2026-12 ($13,435.73); MoM change (2026-10 -> 2026-11, complete months): +$13,464.09 (+70.20%)."
         },
         {
           "event": "done"
@@ -27258,22 +27258,22 @@
           "customer_segments",
           "schema"
         ],
-        "answer": "Here is the Category Sales Summary summary (9 rows):\n- **units sold**: total=1,056; best month=2026-11 (218); worst month=2026-04 (81); latest=2026-12 (month to date (partial)) (56); MoM change (2026-11 -> 2026-12): -162 (-74.31%).\n- **total revenue**: total=$185,296.82; best month=2026-11 ($32,644.77); worst month=2026-04 ($12,152.15); latest=2026-12 (month to date (partial)) ($13,435.73); MoM change (2026-11 -> 2026-12): -$19,209.04 (-58.84%).",
+        "answer": "Here is the Category Sales Summary summary (9 rows):\n- **units sold**: total (incl. month to date)=1,056; best month=2026-11 (218); worst month=2026-04 (81); month to date, partial=2026-12 (56); MoM change (2026-10 -> 2026-11, complete months): +63 (+40.65%).\n- **total revenue**: total (incl. month to date)=$185,296.82; best month=2026-11 ($32,644.77); worst month=2026-04 ($12,152.15); month to date, partial=2026-12 ($13,435.73); MoM change (2026-10 -> 2026-11, complete months): +$13,464.09 (+70.20%).",
         "audit_id": "<MASKED>",
         "blocks": [
           {
-            "detail": "2026-12 (month to date (partial))",
-            "label": "Latest Total Revenue",
+            "detail": "partial month, not compared",
+            "label": "Month to date (2026-12)",
             "tone": "neutral",
             "type": "metric",
             "value": "$13,435.73"
           },
           {
-            "detail": "2026-11 -> 2026-12 (-$19,209.04)",
+            "detail": "2026-10 -> 2026-11 (+$13,464.09)",
             "label": "MoM Change",
-            "tone": "down",
+            "tone": "up",
             "type": "metric",
-            "value": "-58.84%"
+            "value": "+70.20%"
           },
           {
             "detail": "2026-11",
@@ -27283,7 +27283,7 @@
             "value": "$32,644.77"
           },
           {
-            "detail": "9 months",
+            "detail": "9 months (incl. month to date)",
             "label": "Total Revenue",
             "tone": "neutral",
             "type": "metric",
@@ -27575,18 +27575,18 @@
           ],
           "blocks": [
             {
-              "detail": "2026-12 (month to date (partial))",
-              "label": "Latest Total Revenue",
+              "detail": "partial month, not compared",
+              "label": "Month to date (2026-12)",
               "tone": "neutral",
               "type": "metric",
               "value": "$13,435.73"
             },
             {
-              "detail": "2026-11 -> 2026-12 (-$19,209.04)",
+              "detail": "2026-10 -> 2026-11 (+$13,464.09)",
               "label": "MoM Change",
-              "tone": "down",
+              "tone": "up",
               "type": "metric",
-              "value": "-58.84%"
+              "value": "+70.20%"
             },
             {
               "detail": "2026-11",
@@ -27596,7 +27596,7 @@
               "value": "$32,644.77"
             },
             {
-              "detail": "9 months",
+              "detail": "9 months (incl. month to date)",
               "label": "Total Revenue",
               "tone": "neutral",
               "type": "metric",
@@ -27896,7 +27896,7 @@
               "status": "replaced"
             }
           ],
-          "text": "Here is the Category Sales Summary summary (9 rows):\n- **units sold**: total=1,056; best month=2026-11 (218); worst month=2026-04 (81); latest=2026-12 (month to date (partial)) (56); MoM change (2026-11 -> 2026-12): -162 (-74.31%).\n- **total revenue**: total=$185,296.82; best month=2026-11 ($32,644.77); worst month=2026-04 ($12,152.15); latest=2026-12 (month to date (partial)) ($13,435.73); MoM change (2026-11 -> 2026-12): -$19,209.04 (-58.84%)."
+          "text": "Here is the Category Sales Summary summary (9 rows):\n- **units sold**: total (incl. month to date)=1,056; best month=2026-11 (218); worst month=2026-04 (81); month to date, partial=2026-12 (56); MoM change (2026-10 -> 2026-11, complete months): +63 (+40.65%).\n- **total revenue**: total (incl. month to date)=$185,296.82; best month=2026-11 ($32,644.77); worst month=2026-04 ($12,152.15); month to date, partial=2026-12 ($13,435.73); MoM change (2026-10 -> 2026-11, complete months): +$13,464.09 (+70.20%)."
         },
         {
           "event": "done"
@@ -27912,22 +27912,22 @@
           "monthly_sales",
           "schema"
         ],
-        "answer": "Here is the Category Sales Summary summary (9 rows):\n- **units sold**: total=1,056; best month=2026-11 (218); worst month=2026-04 (81); latest=2026-12 (month to date (partial)) (56); MoM change (2026-11 -> 2026-12): -162 (-74.31%).\n- **total revenue**: total=$185,296.82; best month=2026-11 ($32,644.77); worst month=2026-04 ($12,152.15); latest=2026-12 (month to date (partial)) ($13,435.73); MoM change (2026-11 -> 2026-12): -$19,209.04 (-58.84%).",
+        "answer": "Here is the Category Sales Summary summary (9 rows):\n- **units sold**: total (incl. month to date)=1,056; best month=2026-11 (218); worst month=2026-04 (81); month to date, partial=2026-12 (56); MoM change (2026-10 -> 2026-11, complete months): +63 (+40.65%).\n- **total revenue**: total (incl. month to date)=$185,296.82; best month=2026-11 ($32,644.77); worst month=2026-04 ($12,152.15); month to date, partial=2026-12 ($13,435.73); MoM change (2026-10 -> 2026-11, complete months): +$13,464.09 (+70.20%).",
         "audit_id": "<MASKED>",
         "blocks": [
           {
-            "detail": "2026-12 (month to date (partial))",
-            "label": "Latest Total Revenue",
+            "detail": "partial month, not compared",
+            "label": "Month to date (2026-12)",
             "tone": "neutral",
             "type": "metric",
             "value": "$13,435.73"
           },
           {
-            "detail": "2026-11 -> 2026-12 (-$19,209.04)",
+            "detail": "2026-10 -> 2026-11 (+$13,464.09)",
             "label": "MoM Change",
-            "tone": "down",
+            "tone": "up",
             "type": "metric",
-            "value": "-58.84%"
+            "value": "+70.20%"
           },
           {
             "detail": "2026-11",
@@ -27937,7 +27937,7 @@
             "value": "$32,644.77"
           },
           {
-            "detail": "9 months",
+            "detail": "9 months (incl. month to date)",
             "label": "Total Revenue",
             "tone": "neutral",
             "type": "metric",
@@ -28227,18 +28227,18 @@
           ],
           "blocks": [
             {
-              "detail": "2026-12 (month to date (partial))",
-              "label": "Latest Total Revenue",
+              "detail": "partial month, not compared",
+              "label": "Month to date (2026-12)",
               "tone": "neutral",
               "type": "metric",
               "value": "$13,435.73"
             },
             {
-              "detail": "2026-11 -> 2026-12 (-$19,209.04)",
+              "detail": "2026-10 -> 2026-11 (+$13,464.09)",
               "label": "MoM Change",
-              "tone": "down",
+              "tone": "up",
               "type": "metric",
-              "value": "-58.84%"
+              "value": "+70.20%"
             },
             {
               "detail": "2026-11",
@@ -28248,7 +28248,7 @@
               "value": "$32,644.77"
             },
             {
-              "detail": "9 months",
+              "detail": "9 months (incl. month to date)",
               "label": "Total Revenue",
               "tone": "neutral",
               "type": "metric",
@@ -28548,7 +28548,7 @@
               "status": "replaced"
             }
           ],
-          "text": "Here is the Category Sales Summary summary (9 rows):\n- **units sold**: total=1,056; best month=2026-11 (218); worst month=2026-04 (81); latest=2026-12 (month to date (partial)) (56); MoM change (2026-11 -> 2026-12): -162 (-74.31%).\n- **total revenue**: total=$185,296.82; best month=2026-11 ($32,644.77); worst month=2026-04 ($12,152.15); latest=2026-12 (month to date (partial)) ($13,435.73); MoM change (2026-11 -> 2026-12): -$19,209.04 (-58.84%)."
+          "text": "Here is the Category Sales Summary summary (9 rows):\n- **units sold**: total (incl. month to date)=1,056; best month=2026-11 (218); worst month=2026-04 (81); month to date, partial=2026-12 (56); MoM change (2026-10 -> 2026-11, complete months): +63 (+40.65%).\n- **total revenue**: total (incl. month to date)=$185,296.82; best month=2026-11 ($32,644.77); worst month=2026-04 ($12,152.15); month to date, partial=2026-12 ($13,435.73); MoM change (2026-10 -> 2026-11, complete months): +$13,464.09 (+70.20%)."
         },
         {
           "event": "done"
@@ -28568,22 +28568,22 @@
           "payments",
           "schema"
         ],
-        "answer": "Here is the Category Sales Summary summary (9 rows):\n- **units sold**: total=1,056; best month=2026-11 (218); worst month=2026-04 (81); latest=2026-12 (month to date (partial)) (56); MoM change (2026-11 -> 2026-12): -162 (-74.31%).\n- **total revenue**: total=$185,296.82; best month=2026-11 ($32,644.77); worst month=2026-04 ($12,152.15); latest=2026-12 (month to date (partial)) ($13,435.73); MoM change (2026-11 -> 2026-12): -$19,209.04 (-58.84%).",
+        "answer": "Here is the Category Sales Summary summary (9 rows):\n- **units sold**: total (incl. month to date)=1,056; best month=2026-11 (218); worst month=2026-04 (81); month to date, partial=2026-12 (56); MoM change (2026-10 -> 2026-11, complete months): +63 (+40.65%).\n- **total revenue**: total (incl. month to date)=$185,296.82; best month=2026-11 ($32,644.77); worst month=2026-04 ($12,152.15); month to date, partial=2026-12 ($13,435.73); MoM change (2026-10 -> 2026-11, complete months): +$13,464.09 (+70.20%).",
         "audit_id": "<MASKED>",
         "blocks": [
           {
-            "detail": "2026-12 (month to date (partial))",
-            "label": "Latest Total Revenue",
+            "detail": "partial month, not compared",
+            "label": "Month to date (2026-12)",
             "tone": "neutral",
             "type": "metric",
             "value": "$13,435.73"
           },
           {
-            "detail": "2026-11 -> 2026-12 (-$19,209.04)",
+            "detail": "2026-10 -> 2026-11 (+$13,464.09)",
             "label": "MoM Change",
-            "tone": "down",
+            "tone": "up",
             "type": "metric",
-            "value": "-58.84%"
+            "value": "+70.20%"
           },
           {
             "detail": "2026-11",
@@ -28593,7 +28593,7 @@
             "value": "$32,644.77"
           },
           {
-            "detail": "9 months",
+            "detail": "9 months (incl. month to date)",
             "label": "Total Revenue",
             "tone": "neutral",
             "type": "metric",
@@ -28887,18 +28887,18 @@
           ],
           "blocks": [
             {
-              "detail": "2026-12 (month to date (partial))",
-              "label": "Latest Total Revenue",
+              "detail": "partial month, not compared",
+              "label": "Month to date (2026-12)",
               "tone": "neutral",
               "type": "metric",
               "value": "$13,435.73"
             },
             {
-              "detail": "2026-11 -> 2026-12 (-$19,209.04)",
+              "detail": "2026-10 -> 2026-11 (+$13,464.09)",
               "label": "MoM Change",
-              "tone": "down",
+              "tone": "up",
               "type": "metric",
-              "value": "-58.84%"
+              "value": "+70.20%"
             },
             {
               "detail": "2026-11",
@@ -28908,7 +28908,7 @@
               "value": "$32,644.77"
             },
             {
-              "detail": "9 months",
+              "detail": "9 months (incl. month to date)",
               "label": "Total Revenue",
               "tone": "neutral",
               "type": "metric",
@@ -29208,7 +29208,7 @@
               "status": "replaced"
             }
           ],
-          "text": "Here is the Category Sales Summary summary (9 rows):\n- **units sold**: total=1,056; best month=2026-11 (218); worst month=2026-04 (81); latest=2026-12 (month to date (partial)) (56); MoM change (2026-11 -> 2026-12): -162 (-74.31%).\n- **total revenue**: total=$185,296.82; best month=2026-11 ($32,644.77); worst month=2026-04 ($12,152.15); latest=2026-12 (month to date (partial)) ($13,435.73); MoM change (2026-11 -> 2026-12): -$19,209.04 (-58.84%)."
+          "text": "Here is the Category Sales Summary summary (9 rows):\n- **units sold**: total (incl. month to date)=1,056; best month=2026-11 (218); worst month=2026-04 (81); month to date, partial=2026-12 (56); MoM change (2026-10 -> 2026-11, complete months): +63 (+40.65%).\n- **total revenue**: total (incl. month to date)=$185,296.82; best month=2026-11 ($32,644.77); worst month=2026-04 ($12,152.15); month to date, partial=2026-12 ($13,435.73); MoM change (2026-10 -> 2026-11, complete months): +$13,464.09 (+70.20%)."
         },
         {
           "event": "done"

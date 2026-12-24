@@ -136,7 +136,7 @@ class AnalyticsAccuracyTests(unittest.TestCase):
         self.assertEqual(res_this.status_code, 200)
         this_rows = res_this.json()["table"]["rows"]
         self.assertEqual([r["sales_month"] for r in this_rows], ["2026-12-01"])
-        self.assertIn("month to date (partial)", captured_ctx[0])
+        self.assertIn("month to date, partial", captured_ctx[0])
 
         # Default trend query returns all 9 months (up to 12) and sends all to LLM (not capped at 5)
         captured_ctx.clear()
@@ -164,19 +164,19 @@ class AnalyticsAccuracyTests(unittest.TestCase):
                 {"sales_month": "2026-12-01", "total_orders": 90, "unique_customers": 60, "net_merchandise_sales": 50000.0},
             ],
         }
-        # When today is in 2026-12, 2026-12 is labeled month to date (partial) and excluded from best/worst
+        # When today is in 2026-12, 2026-12 is labeled month to date, partial and excluded from best/worst and MoM
         facts_partial = compute_table_facts(table, today=date(2026, 12, 21))
-        self.assertIn("month to date (partial)", facts_partial)
+        self.assertIn("month to date, partial", facts_partial)
         self.assertIn("best month=2026-11 ($150,000.00)", facts_partial)
         self.assertIn("worst month=2026-10 ($100,000.00)", facts_partial)
-        self.assertIn("total=$300,000.00", facts_partial)
-        self.assertIn("MoM change (2026-11 -> 2026-12): -$100,000.00 (-66.67%)", facts_partial)
-        # unique_customers must NOT print total= or best/worst; latest and MoM only
+        self.assertIn("total (incl. month to date)=$300,000.00", facts_partial)
+        self.assertIn("MoM change (2026-10 -> 2026-11, complete months): +$50,000.00 (+50.00%)", facts_partial)
+        # unique_customers must NOT print total= or best/worst; partial month and complete-month MoM only
         uc_line = next(line for line in facts_partial.splitlines() if line.startswith("- unique_customers:"))
-        self.assertNotIn("total=", uc_line)
+        self.assertNotIn("total", uc_line)
         self.assertNotIn("best month=", uc_line)
-        self.assertIn("latest=2026-12 (month to date (partial)) (60)", uc_line)
-        self.assertIn("MoM change (2026-11 -> 2026-12): -120 (-66.67%)", uc_line)
+        self.assertIn("month to date, partial=2026-12 (60)", uc_line)
+        self.assertIn("MoM change (2026-10 -> 2026-11, complete months): +60 (+50.00%)", uc_line)
 
         # When today is in 2027-01 and 2026-12 has >= 50% of prev-3 median, 2026-12 is complete and becomes worst month
         complete_table = {
