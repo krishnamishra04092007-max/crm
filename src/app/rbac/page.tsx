@@ -84,7 +84,7 @@ export default function RbacSecurityPage() {
           <div>
             <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-amber-500" />
-              RBAC Policy Decision Point (PDP) — Intern, Analyst &amp; Manager
+              RBAC Policy Decision Point (PDP) — Intern, HR &amp; Manager
             </h2>
             <p className="text-xs text-slate-500">
               Active Session: <strong className="uppercase">{session?.role ?? "none"}</strong> ({session?.operator_id})
@@ -92,7 +92,7 @@ export default function RbacSecurityPage() {
           </div>
           <div className="flex items-center gap-2">
             {allowDemoSwitch &&
-              (["intern", "analyst", "manager"] as Role[]).map((r) => (
+              (["intern", "hr", "manager"] as Role[]).map((r) => (
                 <button
                   key={r}
                   onClick={() => quickSwitchRole(r)}
@@ -116,7 +116,7 @@ export default function RbacSecurityPage() {
 
         {matrix && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {(["intern", "analyst", "manager"] as Role[]).map((r) => {
+            {(["intern", "hr", "manager"] as Role[]).map((r) => {
               const info = matrix.roles[r];
               return (
                 <div
@@ -162,7 +162,7 @@ export default function RbacSecurityPage() {
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-500">
                 <th className="py-2.5 px-3">Template / Resource</th>
                 <th className="py-2.5 px-3">Intern</th>
-                <th className="py-2.5 px-3">Analyst</th>
+                <th className="py-2.5 px-3">HR</th>
                 <th className="py-2.5 px-3">Manager</th>
               </tr>
             </thead>
@@ -173,7 +173,7 @@ export default function RbacSecurityPage() {
                     <div className="font-semibold text-slate-900">{t.title}</div>
                     <div className="text-[11px] font-mono text-slate-400">{t.resource}</div>
                   </td>
-                  {(["intern", "analyst", "manager"] as Role[]).map((r) => {
+                  {(["intern", "hr", "manager"] as Role[]).map((r) => {
                     const cell = t.access_by_role[r];
                     return (
                       <td key={r} className="py-2.5 px-3">

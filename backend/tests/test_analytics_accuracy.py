@@ -393,6 +393,68 @@ class AnalyticsAccuracyTests(unittest.TestCase):
         self.assertEqual(answer, "Total sales were $174,039.86 in November.")
         self.assertNotIn(r"\$", answer or "")
 
+    def test_05_fallback_wording_partial_vs_complete_month(self) -> None:
+        from backend.query.context import synthesize_natural_answer
+
+        class _Dec23Date(date):
+            @classmethod
+            def today(cls) -> "_Dec23Date":
+                return cls(2026, 12, 23)
+
+        class _Jan15Date(date):
+            @classmethod
+            def today(cls) -> "_Jan15Date":
+                return cls(2027, 1, 15)
+
+        partial_table = {
+            "query_id": "monthly_revenue_trend",
+            "title": "Monthly Revenue Trend",
+            "columns": ["sales_month", "total_orders", "net_merchandise_sales", "avg_order_value"],
+            "rows": [
+                {"sales_month": "2026-10-01", "total_orders": 200, "net_merchandise_sales": 100000.0, "avg_order_value": 500.0},
+                {"sales_month": "2026-11-01", "total_orders": 300, "net_merchandise_sales": 150000.0, "avg_order_value": 500.0},
+                {"sales_month": "2026-12-01", "total_orders": 90, "net_merchandise_sales": 50000.0, "avg_order_value": 555.56},
+            ],
+        }
+        with patch("backend.query.context.date", _Dec23Date):
+            partial_ans = synthesize_natural_answer(
+                role="manager",
+                question="Monthly revenue trend",
+                table_data=partial_table,
+                hits=[],
+                crm_summary="",
+                crm_open_deals={"cnt": 0, "val": 0},
+            )
+        self.assertIn("the month to date (2026-12, partial) generated $50,000.00", partial_ans)
+        self.assertNotIn("latest shown month", partial_ans)
+
+        complete_table = {
+            "query_id": "monthly_revenue_trend",
+            "title": "Monthly Revenue Trend",
+            "columns": ["sales_month", "total_orders", "net_merchandise_sales", "avg_order_value"],
+            "rows": [
+                {"sales_month": "2026-10-01", "total_orders": 200, "net_merchandise_sales": 100000.0, "avg_order_value": 500.0},
+                {"sales_month": "2026-11-01", "total_orders": 300, "net_merchandise_sales": 150000.0, "avg_order_value": 500.0},
+                {"sales_month": "2026-12-01", "total_orders": 160, "net_merchandise_sales": 80000.0, "avg_order_value": 500.0},
+            ],
+        }
+        with patch("backend.query.context.date", _Jan15Date):
+            complete_ans = synthesize_natural_answer(
+                role="manager",
+                question="Monthly revenue trend",
+                table_data=complete_table,
+                hits=[],
+                crm_summary="",
+                crm_open_deals={"cnt": 0, "val": 0},
+            )
+        expected_complete = (
+            "Across the 3 months shown above, net merchandise sales totaled $330,000 across 660 orders.\n\n"
+            "The peak month shown is 2026-11 ($150,000.00 from 300 orders), "
+            "and the latest shown month (2026-12) generated $80,000.00 "
+            "with an average order value of $500.00."
+        )
+        self.assertEqual(complete_ans, expected_complete)
+
 
 if __name__ == "__main__":
     unittest.main()

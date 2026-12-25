@@ -200,7 +200,7 @@ export function RbacProvider({ children }: { children: React.ReactNode }) {
                     CommerceCRM — RBAC Security Sign-In Gateway
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Policy Enforcement Point (PEP) · Select Intern, Analyst, or Manager access scope
+                    Policy Enforcement Point (PEP) · Select Intern, HR, or Manager access scope
                   </p>
                 </div>
               </div>
@@ -220,7 +220,7 @@ export function RbacProvider({ children }: { children: React.ReactNode }) {
                 <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
                   1. Choose RBAC Role Scope
                 </div>
-                {(["intern", "analyst", "manager"] as Role[]).map((roleKey) => {
+                {(["intern", "hr", "manager"] as Role[]).map((roleKey) => {
                   const prof = ROLE_PROFILES[roleKey];
                   const active = selectedRole === roleKey;
                   return (
@@ -239,7 +239,7 @@ export function RbacProvider({ children }: { children: React.ReactNode }) {
                             className={`text-xs font-bold uppercase px-2 py-0.5 rounded-md ${
                               roleKey === "manager"
                                 ? "bg-emerald-100 text-emerald-800"
-                                : roleKey === "analyst"
+                                : roleKey === "hr"
                                 ? "bg-blue-100 text-blue-800"
                                 : "bg-amber-100 text-amber-800"
                             }`}
@@ -340,7 +340,7 @@ export function RbacProvider({ children }: { children: React.ReactNode }) {
                       <UserCheck className="w-3.5 h-3.5" /> Quick Role Switcher (Demo Testing)
                     </div>
                     <div className="grid grid-cols-3 gap-1.5">
-                      {(["intern", "analyst", "manager"] as Role[]).map((r) => (
+                      {(["intern", "hr", "manager"] as Role[]).map((r) => (
                         <button
                           key={r}
                           type="button"

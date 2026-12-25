@@ -1,0 +1,401 @@
+name: philco_crm
+description: Philco Legal & Consulting Operations CRM + Copilot-RAG domain configuration (intern < hr < manager)
+
+roles:
+  - name: intern
+    title: Intern (Task Team 1 & Shared Knowledge)
+    short_badge: Task Team 1 tasks, passages & shared FAQs
+    summary: >-
+      View Task Team 1 tasks, linked passages, intern-visible messages and handbook entries,
+      and shared FAQs. No access to HR Operations, financial tables, client retainers, or audit logs.
+    allowed_resources:
+      - philco.tasks (Task Team 1)
+      - philco.passage (Task Team 1)
+      - philco.messages (intern-visible)
+      - philco.handbook (intern-visible)
+      - philco.faqs (shared)
+    denied_resources:
+      - philco.clients & philco.matters
+      - philco.invoices, philco.billing_rates & philco.practice_areas
+      - HR Operations tasks
+      - audit_logs
+    display_id: intern@philco.local
+    avatar_initials: IN
+    operator_ids:
+      - intern@philco.local
+      - philco_intern
+      - intern
+    pin_env: DEMO_PIN_INTERN
+    allow_unmasked_pii: false
+    allow_domain_masked_email: false
+    allowed_doc_types:
+      - passage
+      - handbook
+      - faq
+      - schema
+    allowed_schema_relations:
+      - philco.tasks
+      - philco.passage
+      - philco.messages
+      - philco.handbook
+      - philco.faqs
+
+  - name: hr
+    title: HR Operations (People, Onboarding & Client Directory)
+    short_badge: HR Operations tasks, handbook & non-financial client directory
+    summary: >-
+      View HR Operations and HR-visible tasks, linked passages, HR messages, handbook, FAQs,
+      and non-financial client metadata (id, name, industry, lead_partner, office, status).
+      No access to client retainers, YTD billing, invoices, or audit logs.
+    allowed_resources:
+      - philco.tasks (HR Operations & hr-visible)
+      - philco.passage (HR-visible tasks)
+      - philco.messages (hr-visible)
+      - philco.handbook (hr-visible)
+      - philco.faqs (shared)
+      - philco.clients (non-financial columns only)
+    denied_resources:
+      - philco.clients (retainer_usd, billed_ytd_usd)
+      - philco.invoices, philco.billing_rates & philco.practice_areas
+      - philco.matters
+      - audit_logs
+    display_id: hr@philco.local
+    avatar_initials: HR
+    operator_ids:
+      - hr@philco.local
+      - philco_hr
+      - hr
+    pin_env: DEMO_PIN_HR
+    allow_unmasked_pii: false
+    allow_domain_masked_email: true
+    allowed_doc_types:
+      - passage
+      - handbook
+      - faq
+      - schema
+    allowed_schema_relations:
+      - philco.tasks
+      - philco.passage
+      - philco.messages
+      - philco.handbook
+      - philco.faqs
+      - philco.clients
+
+  - name: manager
+    title: Manager (Full Firm, Financial & Matter Access)
+    short_badge: "Full access: all 9 Philco tables, passages, financials & audit_logs"
+    summary: >-
+      Full read/write access across all Philco practice areas, billing rates, clients,
+      matters, tasks, messages, handbook, FAQs, invoices, passages, and RBAC audit_logs.
+    allowed_resources:
+      - philco.practice_areas & philco.billing_rates
+      - philco.clients & philco.matters (including retainers & WIP)
+      - philco.invoices (all billing & payment records)
+      - philco.tasks, philco.messages, philco.handbook, philco.faqs
+      - philco.passage & philco.embedding
+      - audit_logs
+    denied_resources: []
+    display_id: manager@philco.local
+    avatar_initials: MG
+    operator_ids:
+      - manager@philco.local
+      - philco_manager
+      - manager
+    pin_env: DEMO_PIN_MANAGER
+    allow_unmasked_pii: true
+    allow_domain_masked_email: true
+    allowed_doc_types:
+      - passage
+      - handbook
+      - faq
+      - schema
+    allowed_schema_relations:
+      - philco.practice_areas
+      - philco.billing_rates
+      - philco.clients
+      - philco.matters
+      - philco.tasks
+      - philco.messages
+      - philco.handbook
+      - philco.faqs
+      - philco.invoices
+      - philco.passage
+
+doc_types:
+  passage:
+    sensitivity: role_filtered
+    allowed_roles: [intern, hr, manager]
+  handbook:
+    sensitivity: role_filtered
+    allowed_roles: [intern, hr, manager]
+  faq:
+    sensitivity: public
+    allowed_roles: [intern, hr, manager]
+  schema:
+    sensitivity: role_filtered
+    allowed_roles: [intern, hr, manager]
+
+tables:
+  practice_areas:
+    description: Firm practice areas and monthly target hours
+    columns:
+      id: { type: text, sensitivity: restricted_analytics, allowed_roles: [manager] }
+      name: { type: text, sensitivity: restricted_analytics, allowed_roles: [manager] }
+      description: { type: text, sensitivity: restricted_analytics, allowed_roles: [manager] }
+      billing_model: { type: text, sensitivity: financial, allowed_roles: [manager] }
+      headcount: { type: integer, sensitivity: restricted_analytics, allowed_roles: [manager] }
+      monthly_target_hours: { type: number, sensitivity: financial, allowed_roles: [manager] }
+
+  billing_rates:
+    description: Hourly billing rates by practice area and seniority
+    columns:
+      id: { type: text, sensitivity: financial, allowed_roles: [manager] }
+      practice_area_id: { type: text, sensitivity: financial, allowed_roles: [manager] }
+      seniority: { type: text, sensitivity: financial, allowed_roles: [manager] }
+      role_title: { type: text, sensitivity: financial, allowed_roles: [manager] }
+      hourly_rate_usd: { type: number, sensitivity: financial, allowed_roles: [manager] }
+
+  clients:
+    description: Firm clients (financial columns restricted to manager)
+    columns:
+      id: { type: text, sensitivity: internal, allowed_roles: [hr, manager] }
+      name: { type: text, sensitivity: internal, allowed_roles: [hr, manager] }
+      industry: { type: text, sensitivity: internal, allowed_roles: [hr, manager] }
+      lead_partner: { type: text, sensitivity: internal, allowed_roles: [hr, manager] }
+      office: { type: text, sensitivity: internal, allowed_roles: [hr, manager] }
+      status: { type: text, sensitivity: internal, allowed_roles: [hr, manager] }
+      retainer_usd: { type: number, sensitivity: financial, allowed_roles: [manager] }
+      billed_ytd_usd: { type: number, sensitivity: financial, allowed_roles: [manager] }
+
+  matters:
+    description: Client legal/consulting matters and WIP
+    columns:
+      id: { type: text, sensitivity: financial, allowed_roles: [manager] }
+      client_id: { type: text, sensitivity: financial, allowed_roles: [manager] }
+      practice_area_id: { type: text, sensitivity: financial, allowed_roles: [manager] }
+      name: { type: text, sensitivity: financial, allowed_roles: [manager] }
+      lead: { type: text, sensitivity: financial, allowed_roles: [manager] }
+      office: { type: text, sensitivity: financial, allowed_roles: [manager] }
+      open_date: { type: date, sensitivity: financial, allowed_roles: [manager] }
+      status: { type: text, sensitivity: financial, allowed_roles: [manager] }
+      budget_cap_usd: { type: number, sensitivity: financial, allowed_roles: [manager] }
+      wip_usd: { type: number, sensitivity: financial, allowed_roles: [manager] }
+
+  tasks:
+    description: Operational and HR tasks scoped by PostgreSQL RLS
+    columns:
+      id: { type: text, sensitivity: public, allowed_roles: [intern, hr, manager] }
+      team: { type: text, sensitivity: public, allowed_roles: [intern, hr, manager] }
+      matter_id: { type: text, sensitivity: internal, allowed_roles: [intern, hr, manager] }
+      title: { type: text, sensitivity: public, allowed_roles: [intern, hr, manager] }
+      practice: { type: text, sensitivity: public, allowed_roles: [intern, hr, manager] }
+      status: { type: text, sensitivity: public, allowed_roles: [intern, hr, manager] }
+      owner: { type: text, sensitivity: public, allowed_roles: [intern, hr, manager] }
+      assignee: { type: text, sensitivity: public, allowed_roles: [intern, hr, manager] }
+      reviewer: { type: text, sensitivity: public, allowed_roles: [intern, hr, manager] }
+      office: { type: text, sensitivity: public, allowed_roles: [intern, hr, manager] }
+      created_at: { type: date, sensitivity: public, allowed_roles: [intern, hr, manager] }
+      due: { type: date, sensitivity: public, allowed_roles: [intern, hr, manager] }
+      hours_logged: { type: number, sensitivity: internal, allowed_roles: [hr, manager] }
+      hourly_rate_usd: { type: number, sensitivity: financial, allowed_roles: [manager] }
+      summary: { type: text, sensitivity: public, allowed_roles: [intern, hr, manager] }
+
+  invoices:
+    description: Client matter invoices (manager only)
+    columns:
+      id: { type: text, sensitivity: financial, allowed_roles: [manager] }
+      matter_id: { type: text, sensitivity: financial, allowed_roles: [manager] }
+      client_id: { type: text, sensitivity: financial, allowed_roles: [manager] }
+      billed_date: { type: date, sensitivity: financial, allowed_roles: [manager] }
+      billed_hours: { type: number, sensitivity: financial, allowed_roles: [manager] }
+      amount_billed_usd: { type: number, sensitivity: financial, allowed_roles: [manager] }
+      status: { type: text, sensitivity: financial, allowed_roles: [manager] }
+      due_date: { type: date, sensitivity: financial, allowed_roles: [manager] }
+      paid_date: { type: date, sensitivity: financial, allowed_roles: [manager] }
+
+metrics:
+  billed_revenue:
+    table: invoices
+    value: amount_billed_usd
+    time: billed_date
+    dimension: client_id
+    description: Monthly billed revenue in USD across Philco invoices
+
+category_dimensions:
+  practice:
+    table: tasks
+    column: practice
+    description: Philco practice area (litigation, corporate, hr)
+    values: [litigation, corporate, hr]
+
+forecast_metrics:
+  billed_revenue:
+    label: Monthly Billed Revenue (USD)
+    sql_template: monthly_billing
+    value_column: billed_usd
+    time_column: billing_month
+    aliases: [billing, billed, revenue, invoices, amount billed]
+    allowed_roles: [manager]
+
+synonyms:
+  monthly_billing: [billing, invoice, invoices, revenue, paid, overdue, outstanding]
+  matters_overview: [matter, matters, case, cases, wip, budget]
+  clients_overview: [client, clients, retainer, industry, partner]
+  tasks_overview: [task, tasks, assignment, workload, due, team]
+  practice_areas_overview: [practice, practice area, headcount, target hours]
+  billing_rates_overview: [rate, rates, hourly rate, seniority]
+
+restricted_topic_rules:
+  intern:
+    - keywords: [retainer_usd, billed_ytd_usd, amount_billed_usd, invoice, invoices, wip_usd, budget_cap_usd, billing_rates]
+      reason: "Intern role cannot access financial, billing, retainer, or invoice data."
+    - keywords: [hr operations, onboarding verification]
+      reason: "Intern role cannot access HR Operations tasks."
+  hr:
+    - keywords: [retainer_usd, billed_ytd_usd, amount_billed_usd, invoice, invoices, wip_usd, budget_cap_usd, billing_rates]
+      reason: "HR role cannot access client financial columns, invoices, or billing rates."
+  manager: []
+
+output_restricted_rules:
+  intern:
+    - keywords: [retainer_usd, billed_ytd_usd, amount_billed_usd, wip_usd, budget_cap_usd]
+      reason: "Intern output cannot expose financial or billing columns."
+  hr:
+    - keywords: [retainer_usd, billed_ytd_usd, amount_billed_usd, wip_usd, budget_cap_usd]
+      reason: "HR output cannot expose financial or billing columns."
+  manager: []
+
+sql_templates:
+  monthly_billing:
+    title: Monthly Billing Summary
+    description: Monthly invoice counts, hours, billed USD, paid USD, and outstanding USD (manager only).
+    resource: philco.invoices
+    from_clause: philco.invoices
+    where_clause: ""
+    group_by: to_char(billed_date, 'YYYY-MM')
+    order_by: billing_month DESC
+    outer_order_by: billing_month ASC
+    time_column: billing_month
+    default_limit: 24
+    routing_priority: 10
+    routing_keywords: [monthly billing, billing, invoice, invoices, revenue, paid, overdue, outstanding]
+    columns_by_role:
+      manager: [billing_month, invoice_count, hours, billed_usd, paid_usd, outstanding_usd]
+    column_expressions:
+      billing_month: to_char(billed_date, 'YYYY-MM')
+      invoice_count: COUNT(*)
+      hours: COALESCE(SUM(billed_hours), 0)
+      billed_usd: COALESCE(SUM(amount_billed_usd), 0)
+      paid_usd: COALESCE(SUM(amount_billed_usd) FILTER (WHERE status = 'paid'), 0)
+      outstanding_usd: COALESCE(SUM(amount_billed_usd) FILTER (WHERE status <> 'paid'), 0)
+
+  matters_overview:
+    title: Matters Workload & WIP
+    description: Client matters with budget cap, WIP, task counts, and billed totals (manager only).
+    resource: philco.matters
+    from_clause: philco.matters m JOIN philco.clients c ON c.id = m.client_id
+    where_clause: ""
+    order_by: m.wip_usd DESC, m.id ASC
+    default_limit: 25
+    routing_priority: 20
+    routing_keywords: [matter, matters, wip, budget, case]
+    columns_by_role:
+      manager: [id, name, client_name, status, office, open_date, budget_cap_usd, wip_usd]
+    column_expressions:
+      id: m.id
+      name: m.name
+      client_name: c.name
+      status: m.status
+      office: m.office
+      open_date: m.open_date::text
+      budget_cap_usd: m.budget_cap_usd
+      wip_usd: m.wip_usd
+
+  clients_overview:
+    title: Client Directory
+    description: Philco clients (financial columns projected only for manager).
+    resource: philco.clients
+    from_clause: philco.clients c
+    where_clause: ""
+    order_by: c.id ASC
+    default_limit: 25
+    routing_priority: 30
+    routing_keywords: [client, clients, retainer, industry, lead partner]
+    columns_by_role:
+      hr: [id, name, industry, lead_partner, office, status]
+      manager: [id, name, industry, lead_partner, office, status, retainer_usd, billed_ytd_usd]
+    column_expressions:
+      id: c.id
+      name: c.name
+      industry: c.industry
+      lead_partner: c.lead_partner
+      office: c.office
+      status: c.status
+      retainer_usd: c.retainer_usd
+      billed_ytd_usd: c.billed_ytd_usd
+
+  tasks_overview:
+    title: Tasks Overview (RLS-Scoped)
+    description: Tasks visible to the current role via PostgreSQL Row Level Security.
+    resource: philco.tasks
+    from_clause: philco.tasks t
+    where_clause: ""
+    order_by: t.due ASC, t.id ASC
+    default_limit: 25
+    routing_priority: 40
+    routing_keywords: [task, tasks, assignment, deadline, due, workload]
+    columns_by_role:
+      intern: [id, team, title, practice, status, assignee, reviewer, office, due]
+      hr: [id, team, title, practice, status, assignee, reviewer, office, due, hours_logged]
+      manager: [id, team, matter_id, title, practice, status, assignee, reviewer, office, due, hours_logged, hourly_rate_usd]
+    column_expressions:
+      id: t.id
+      team: t.team
+      matter_id: t.matter_id
+      title: t.title
+      practice: t.practice
+      status: t.status
+      assignee: t.assignee
+      reviewer: t.reviewer
+      office: t.office
+      due: t.due::text
+      hours_logged: t.hours_logged
+      hourly_rate_usd: t.hourly_rate_usd
+
+  practice_areas_overview:
+    title: Practice Areas
+    description: Philco practice areas, billing models, headcount, and monthly target hours (manager only).
+    resource: philco.practice_areas
+    from_clause: philco.practice_areas p
+    where_clause: ""
+    order_by: p.id ASC
+    default_limit: 25
+    routing_priority: 50
+    routing_keywords: [practice area, practice areas, headcount, target hours]
+    columns_by_role:
+      manager: [id, name, billing_model, headcount, monthly_target_hours]
+    column_expressions:
+      id: p.id
+      name: p.name
+      billing_model: p.billing_model
+      headcount: p.headcount
+      monthly_target_hours: p.monthly_target_hours
+
+  billing_rates_overview:
+    title: Billing Rates
+    description: Hourly billing rates by practice area and seniority (manager only).
+    resource: philco.billing_rates
+    from_clause: philco.billing_rates b JOIN philco.practice_areas p ON p.id = b.practice_area_id
+    where_clause: ""
+    order_by: b.hourly_rate_usd DESC, b.id ASC
+    default_limit: 25
+    routing_priority: 60
+    routing_keywords: [billing rate, billing rates, hourly rate, seniority]
+    columns_by_role:
+      manager: [id, practice_area, seniority, role_title, hourly_rate_usd]
+    column_expressions:
+      id: b.id
+      practice_area: p.name
+      seniority: b.seniority
+      role_title: b.role_title
+      hourly_rate_usd: b.hourly_rate_usd

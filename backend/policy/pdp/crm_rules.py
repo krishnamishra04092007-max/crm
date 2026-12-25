@@ -12,57 +12,84 @@ from .roles import ROLE_PROFILES, PolicyDecision, _sync_roles_from_config, valid
 from .sql_rules import SQL_ACCESS_RULES, _sync_sql_rules_from_config
 
 CRM_PERMISSIONS: dict[str, dict[str, tuple[str, ...]]] = {
-    "rbac_matrix": {"read": ("intern", "analyst", "manager")},
+    "rbac_matrix": {"read": ("intern", "hr", "manager")},
     "audit_logs": {"read": ("manager",)},
-    "dashboard": {"read": ("intern", "analyst", "manager")},
-    "search": {"read": ("intern", "analyst", "manager")},
+    "dashboard": {"read": ("intern", "hr", "manager")},
+    "search": {"read": ("intern", "hr", "manager")},
+    "clients": {
+        "read": ("hr", "manager"),
+    },
+    "matters": {
+        "read": ("manager",),
+    },
+    "tasks": {
+        "read": ("intern", "hr", "manager"),
+    },
+    "messages": {
+        "read": ("intern", "hr", "manager"),
+    },
+    "handbook": {
+        "read": ("intern", "hr", "manager"),
+    },
+    "faqs": {
+        "read": ("intern", "hr", "manager"),
+    },
+    "invoices": {
+        "read": ("manager",),
+    },
+    "practice_areas": {
+        "read": ("manager",),
+    },
+    "billing_rates": {
+        "read": ("manager",),
+    },
     "deals": {
-        "read": ("intern", "analyst", "manager"),
-        "create": ("analyst", "manager"),
-        "update": ("analyst", "manager"),
+        "read": ("intern", "hr", "manager"),
+        "create": ("hr", "manager"),
+        "update": ("hr", "manager"),
         "delete": ("manager",),
     },
     "pipelines": {
-        "read": ("intern", "analyst", "manager"),
+        "read": ("intern", "hr", "manager"),
         "create": ("manager",),
         "update": ("manager",),
     },
     "leads": {
-        "read": ("intern", "analyst", "manager"),
-        "create": ("analyst", "manager"),
-        "update": ("analyst", "manager"),
-        "convert": ("analyst", "manager"),
+        "read": ("intern", "hr", "manager"),
+        "create": ("hr", "manager"),
+        "update": ("hr", "manager"),
+        "convert": ("hr", "manager"),
         "delete": ("manager",),
     },
     "contacts": {
-        "read": ("intern", "analyst", "manager"),
+        "read": ("intern", "hr", "manager"),
         "create": ("manager",),
         "update": ("manager",),
         "delete": ("manager",),
     },
     "accounts": {
-        "read": ("intern", "analyst", "manager"),
-        "create": ("analyst", "manager"),
+        "read": ("intern", "hr", "manager"),
+        "create": ("hr", "manager"),
         "delete": ("manager",),
     },
     "activities": {
-        "read": ("intern", "analyst", "manager"),
-        "create": ("analyst", "manager"),
-        "update": ("analyst", "manager"),
+        "read": ("intern", "hr", "manager"),
+        "create": ("hr", "manager"),
+        "update": ("hr", "manager"),
         "delete": ("manager",),
     },
     "products": {
-        "read": ("intern", "analyst", "manager"),
+        "read": ("intern", "hr", "manager"),
         "create": ("manager",),
     },
     "quotes": {
-        "read": ("analyst", "manager"),
-        "create": ("analyst", "manager"),
-        "update": ("analyst", "manager"),
+        "read": ("hr", "manager"),
+        "create": ("hr", "manager"),
+        "update": ("hr", "manager"),
         "delete": ("manager",),
     },
     "attributes": {
-        "read": ("intern", "analyst", "manager"),
+        "read": ("intern", "hr", "manager"),
         "create": ("manager",),
         "delete": ("manager",),
     },

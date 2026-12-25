@@ -14,7 +14,7 @@ from .schema import DomainConfig, DomainConfigError, parse_domain_config
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 load_dotenv(ROOT_DIR / ".env", override=False)
 
-DEFAULT_DOMAIN_CONFIG = "domains/ecommerce.yaml"
+DEFAULT_DOMAIN_CONFIG = "domains/philco.yaml"
 
 _CACHE: dict[Path, DomainConfig] = {}
 _HASH_CACHE: dict[Path, str] = {}

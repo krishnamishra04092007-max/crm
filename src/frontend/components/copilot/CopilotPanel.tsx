@@ -91,9 +91,35 @@ export function CopilotPanel({ onClose }: { onClose?: () => void }) {
   });
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
   const scrollRef = useRef<HTMLDivElement>(null);
+  const plusMenuRef = useRef<HTMLDivElement>(null);
+  const plusButtonRef = useRef<HTMLButtonElement>(null);
+  const quickPromptsRef = useRef<HTMLDivElement>(null);
   const msgSeqRef = useRef(0);
+
+  useEffect(() => {
+    if (!plusMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (plusMenuRef.current && !plusMenuRef.current.contains(e.target as Node)) {
+        setPlusMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setPlusMenuOpen(false);
+        plusButtonRef.current?.focus();
+      }
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [plusMenuOpen]);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -270,7 +296,7 @@ export function CopilotPanel({ onClose }: { onClose?: () => void }) {
               className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${
                 session.role === "manager"
                   ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                  : session.role === "analyst"
+                  : session.role === "hr"
                   ? "bg-blue-50 text-blue-700 border border-blue-200"
                   : "bg-amber-50 text-amber-700 border border-amber-200"
               }`}
@@ -450,7 +476,7 @@ export function CopilotPanel({ onClose }: { onClose?: () => void }) {
 
       {/* Quick Prompt Chips + Input Composer matching screenshot */}
       <div className="p-3 border-t border-slate-100 space-y-2.5 bg-white">
-        <div className="flex flex-wrap gap-1.5">
+        <div ref={quickPromptsRef} className="flex flex-wrap gap-1.5">
           {QUICK_PROMPTS.map((qp) => (
             <button
               key={qp}
@@ -470,14 +496,50 @@ export function CopilotPanel({ onClose }: { onClose?: () => void }) {
           }}
           className="flex items-center gap-2 border border-slate-200 rounded-2xl px-3 py-2 bg-white focus-within:border-slate-400 shadow-xs"
         >
-          <button
-            type="button"
-            onClick={() => sendQuestion("Monthly revenue trend")}
-            className="text-slate-400 hover:text-slate-700"
-            title="Run revenue check"
-          >
-            <Plus className="w-4 h-4" />
-          </button>
+          <div ref={plusMenuRef} className="relative flex items-center">
+            {plusMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Add options"
+                className="absolute bottom-full left-0 mb-2 w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg z-20"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled
+                  aria-disabled="true"
+                  className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-left text-xs text-slate-400 cursor-not-allowed"
+                >
+                  <span>Attach PDF</span>
+                  <span className="text-[10px] text-slate-400">coming soon</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setPlusMenuOpen(false);
+                    quickPromptsRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                    const firstChip = quickPromptsRef.current?.querySelector("button");
+                    firstChip?.focus();
+                  }}
+                  className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-left text-xs text-slate-700 hover:bg-slate-100 transition-colors"
+                >
+                  <span>Quick questions</span>
+                </button>
+              </div>
+            )}
+            <button
+              ref={plusButtonRef}
+              type="button"
+              aria-label="Add"
+              aria-haspopup="menu"
+              aria-expanded={plusMenuOpen}
+              onClick={() => setPlusMenuOpen((prev) => !prev)}
+              className="text-slate-400 hover:text-slate-700 transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+            </button>
+          </div>
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}

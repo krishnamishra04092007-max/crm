@@ -517,7 +517,7 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
                         <div className="px-2 pt-1 text-[10px] font-semibold uppercase text-slate-400">
                           Quick Switch Role
                         </div>
-                        {(["intern", "analyst", "manager"] as Role[]).map((r) => (
+                        {(["intern", "hr", "manager"] as Role[]).map((r) => (
                           <button
                             key={r}
                             onClick={() => {

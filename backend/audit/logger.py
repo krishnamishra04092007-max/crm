@@ -18,15 +18,16 @@ def log_audit_event(
 ) -> int:
     conn = get_connection()
     try:
-        cur = conn.execute(
+        row = conn.execute(
             """
-            INSERT INTO audit_logs (actor_role, action, resource, decision, reason, request_detail, result_count)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO public.audit_logs (actor_role, action, resource, decision, reason, request_detail, result_count)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            RETURNING audit_id
             """,
             (role, action, resource, decision, reason, (request_detail or "")[:1000], int(result_count)),
-        )
+        ).fetchone()
         conn.commit()
-        return int(cur.lastrowid or 0)
+        return int(row["audit_id"]) if row else 0
     finally:
         conn.close()
 
@@ -38,10 +39,11 @@ def list_recent_audit_logs(limit: int = 50) -> list[dict[str, Any]]:
         return rows_to_dicts(
             conn.execute(
                 """
-                SELECT audit_id, event_ts, actor_role, action, resource, decision, reason, request_detail, result_count
-                FROM audit_logs
+                SELECT audit_id, event_ts::text AS event_ts, actor_role, action, resource,
+                       decision, reason, request_detail, result_count
+                FROM public.audit_logs
                 ORDER BY audit_id DESC
-                LIMIT ?
+                LIMIT %s
                 """,
                 (safe_limit,),
             ).fetchall()

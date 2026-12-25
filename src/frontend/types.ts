@@ -1,4 +1,4 @@
-export type Role = "intern" | "analyst" | "manager";
+export type Role = "intern" | "hr" | "manager";
 
 export interface SessionUser {
   role: Role;

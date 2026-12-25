@@ -96,14 +96,14 @@ def build_projected_sql_with_params(
         for col_alias, val in filter_values.items():
             if col_alias not in col_map:
                 raise ValueError(f"Unknown filter column '{col_alias}' for SQL template '{query_id}'.")
-            where_parts.append(f"{col_map[col_alias]} = ?")
+            where_parts.append(f"{col_map[col_alias]} = %s")
             params.append(val)
 
     time_col = tmpl.get("time_column") or ""
     if months_limit and tmpl.get("group_by") and time_col and time_col in col_map:
         t_expr = col_map[time_col]
         where_parts.append(
-            f"{t_expr} IN (SELECT DISTINCT {t_expr} FROM {tmpl['from_clause']} ORDER BY {t_expr} DESC LIMIT ?)"
+            f"{t_expr} IN (SELECT DISTINCT {t_expr} FROM {tmpl['from_clause']} ORDER BY {t_expr} DESC LIMIT %s)"
         )
         params.append(max(1, min(int(months_limit), 24)))
         row_limit = max(1, min(int(limit), 200)) if limit else tmpl["default_limit"]
@@ -118,7 +118,7 @@ def build_projected_sql_with_params(
         f"{where_sql}{group_sql} ORDER BY {tmpl['order_by']} LIMIT {row_limit}"
     )
     if tmpl.get("outer_order_by"):
-        sql = f"SELECT * FROM ({inner_sql}) ORDER BY {tmpl['outer_order_by']}"
+        sql = f"SELECT * FROM ({inner_sql}) AS _sub ORDER BY {tmpl['outer_order_by']}"
     else:
         sql = inner_sql
     return sql, columns, params
@@ -867,12 +867,34 @@ def synthesize_natural_answer(
             total_orders = sum(int(r.get("total_orders") or 0) for r in rows)
             total_sales = sum(float(r.get("net_merchandise_sales") or 0) for r in rows)
             latest = rows[-1]
+            structured = compute_structured_table_facts(table_data)
+            sales_metric = next(
+                (m for m in (structured or {}).get("metrics") or [] if m["column"] == "net_merchandise_sales"),
+                None,
+            )
+            is_partial = bool(
+                sales_metric.get("is_partial")
+                if sales_metric is not None
+                else any(m.get("is_partial") for m in (structured or {}).get("metrics") or [])
+            )
             peak = max(rows, key=lambda r: float(r.get("net_merchandise_sales") or 0))
+            if is_partial and sales_metric and sales_metric.get("best_month"):
+                peak = next(
+                    (r for r in rows if str(r.get("sales_month") or "") == sales_metric["best_month"]),
+                    peak,
+                )
+            latest_ym = str(latest["sales_month"])[:7]
+            latest_sales = float(latest.get("net_merchandise_sales") or 0)
+            latest_phrase = (
+                f"the month to date ({latest_ym}, partial) generated ${latest_sales:,.2f}"
+                if is_partial
+                else f"the latest shown month ({latest_ym}) generated ${latest_sales:,.2f}"
+            )
             parts = [
                 f"Across the {len(rows)} months shown above, net merchandise sales totaled ${round(total_sales):,} across {total_orders:,} orders.",
                 (
                     f"The peak month shown is {str(peak['sales_month'])[:7]} (${float(peak.get('net_merchandise_sales') or 0):,.2f} from {peak['total_orders']} orders), "
-                    f"and the latest shown month ({str(latest['sales_month'])[:7]}) generated ${float(latest.get('net_merchandise_sales') or 0):,.2f} "
+                    f"and {latest_phrase} "
                     f"with an average order value of ${float(latest.get('avg_order_value') or 0):.2f}."
                 ),
             ]

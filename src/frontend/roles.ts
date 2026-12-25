@@ -2,7 +2,7 @@ import type { Role } from "./types";
 
 export type { Role };
 
-export const ROLES: readonly Role[] = ["intern", "analyst", "manager"] as const;
+export const ROLES: readonly Role[] = ["intern", "hr", "manager"] as const;
 
 export interface RoleProfile {
   role: Role;
@@ -18,67 +18,65 @@ export interface RoleProfile {
 export const ROLE_PROFILES: Record<Role, RoleProfile> = {
   intern: {
     role: "intern",
-    title: "Intern (Catalog & Public Trend Viewer)",
-    short_badge: "Public catalog, promos & non-sensitive trends",
+    title: "Intern (Task Team 1 & Shared Knowledge)",
+    short_badge: "Task Team 1 tasks, passages & shared FAQs",
     summary:
-      "Public product catalog, promotions, product reviews (anonymized), and non-sensitive revenue/product trends (no unit_cost, margin, inventory, raw orders, or customer PII).",
+      "View Task Team 1 tasks, linked passages, intern-visible messages and handbook entries, and shared FAQs. No access to HR Operations, financial tables, client retainers, or audit logs.",
     allowed_resources: [
-      "categories",
-      "products (public columns, no unit_cost)",
-      "promotions",
-      "product_reviews (no customer names)",
-      "v_monthly_revenue_trend",
-      "v_monthly_product_sales (no gross_profit)",
-      "CRM Deals & Leads (PII masked)",
+      "philco.tasks (Task Team 1)",
+      "philco.passage (Task Team 1)",
+      "philco.messages (intern-visible)",
+      "philco.handbook (intern-visible)",
+      "philco.faqs (shared)",
     ],
     denied_resources: [
-      "customers (PII)",
-      "payments",
-      "product_price_history",
-      "warehouses & inventory",
-      "orders, order_items, v_sales_summary",
+      "philco.clients & philco.matters",
+      "philco.invoices, philco.billing_rates & philco.practice_areas",
+      "HR Operations tasks",
       "audit_logs",
     ],
-    display_id: "intern_01@company.local",
+    display_id: "intern@philco.local",
     avatar_initials: "IN",
   },
-  analyst: {
-    role: "analyst",
-    title: "Analyst (Commercial & Operations Analyst)",
-    short_badge: "Sales analytics, price history & warehouse stock",
+  hr: {
+    role: "hr",
+    title: "HR Operations (People, Onboarding & Client Directory)",
+    short_badge: "HR Operations tasks, handbook & non-financial client directory",
     summary:
-      "Everything in Intern plus commercial analytics, unit costs, gross margins, price history, warehouse inventory, order line-items, and aggregated customer segments (no raw customer PII, payments, or audit_logs).",
+      "View HR Operations and HR-visible tasks, linked passages, HR messages, handbook, FAQs, and non-financial client metadata (id, name, industry, lead_partner, office, status).",
     allowed_resources: [
-      "All Intern resources",
-      "v_sales_summary (customer_id omitted)",
-      "v_monthly_product_sales (full metrics)",
-      "product_price_history",
-      "warehouses & inventory",
-      "orders & order_items (no customer_id)",
-      "CRM Deals, Leads & Quotes (analytics)",
+      "philco.tasks (HR Operations & hr-visible)",
+      "philco.passage (HR-visible tasks)",
+      "philco.messages (hr-visible)",
+      "philco.handbook (hr-visible)",
+      "philco.faqs (shared)",
+      "philco.clients (non-financial columns only)",
     ],
     denied_resources: [
-      "customers (raw PII: emails, names, addresses)",
-      "payments (raw transactions/settlements)",
+      "philco.clients (retainer_usd, billed_ytd_usd)",
+      "philco.invoices, philco.billing_rates & philco.practice_areas",
+      "philco.matters",
       "audit_logs",
     ],
-    display_id: "analyst_ops@company.local",
-    avatar_initials: "AN",
+    display_id: "hr@philco.local",
+    avatar_initials: "HR",
   },
   manager: {
     role: "manager",
-    title: "Manager (Full Business & CRM Manager)",
-    short_badge: "Full access: all 12 tables, 3 views, PII & audit_logs",
+    title: "Manager (Full Firm, Financial & Matter Access)",
+    short_badge: "Full access: all 9 Philco tables, passages, financials & audit_logs",
     summary:
-      "Full read/write access across all e-commerce tables, CRM pipelines, customers, payments, warehouses, inventory, RAG scopes, and RBAC audit_logs.",
+      "Full read/write access across all Philco practice areas, billing rates, clients, matters, tasks, messages, handbook, FAQs, invoices, passages, and RBAC audit_logs.",
     allowed_resources: [
-      "All 12 E-Commerce tables (including customers, payments, audit_logs)",
-      "All 3 analytical views (v_sales_summary, v_monthly_product_sales, v_monthly_revenue_trend)",
-      "Full CRM Deals, Leads, Contacts, Accounts & Quotes",
-      "All RAG vector & SQL scopes",
+      "philco.practice_areas & philco.billing_rates",
+      "philco.clients & philco.matters (including retainers & WIP)",
+      "philco.invoices (all billing & payment records)",
+      "philco.tasks, philco.messages, philco.handbook, philco.faqs",
+      "philco.passage & philco.embedding",
+      "audit_logs",
     ],
     denied_resources: [],
-    display_id: "manager_lead@company.local",
+    display_id: "manager@philco.local",
     avatar_initials: "MG",
   },
 };

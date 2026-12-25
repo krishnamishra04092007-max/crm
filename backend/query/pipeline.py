@@ -15,7 +15,7 @@ from ..llm.chat_client import CHAT_MODEL, ask_gemma_llm
 from ..llm.embedder import EMBED_MODEL
 from ..policy.pdp import evaluate_crm_access, evaluate_rag_access, evaluate_sql_access
 from ..policy.pep.output import enforce_output_policy
-from ..vectorstore.sqlite_store import get_rag_index_version, vector_search
+from ..vectorstore import get_rag_index_version, vector_search
 from .blocks import attach_blocks_to_payload
 from .cache import (
     ANSWER_CACHE,

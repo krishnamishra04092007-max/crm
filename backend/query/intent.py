@@ -37,57 +37,57 @@ def build_conversational_reply(intent: str, role: str, question: str) -> str:
     q = question.lower()
     capabilities_by_role = {
         "intern": (
-            "You're signed in as Intern, so I can help you explore the public product catalog, "
-            "promotional campaigns, verified product ratings, monthly revenue trends, and masked CRM deals/leads."
+            "You're signed in as Intern, so I can help you explore Task Team 1 tasks, "
+            "linked review passages, intern-visible messages and handbook entries, and shared FAQs."
         ),
-        "analyst": (
-            "You're signed in as Analyst, so I can answer questions on sales analytics, unit costs and gross margins, "
-            "price history, multi-warehouse inventory levels, order trends, promotions, and CRM deals/leads."
+        "hr": (
+            "You're signed in as HR Operations, so I can answer questions on HR Operations tasks, "
+            "onboarding passages, HR handbook policies, and non-financial client directory details."
         ),
         "manager": (
-            "You're signed in as Manager with full access across all e-commerce tables, revenue & margin analytics, "
-            "customer PII, payment settlements, warehouse stock, CRM pipelines, and RBAC audit logs."
+            "You're signed in as Manager with full access across all Philco practice areas, billing rates, "
+            "clients, matters, invoices, tasks, passages, and RBAC audit logs."
         ),
     }
 
     if intent == "greeting":
         if re.search(r"how\s+are\s+you|how'?s\s+it\s+going|what'?s\s+up|wassup", q):
-            return f"Doing great, thanks for asking! {capabilities_by_role[role]}\n\nWhat would you like to check today?"
+            return f"Doing great, thanks for asking! {capabilities_by_role.get(role, '')}\n\nWhat would you like to check today?"
         return (
-            f"Hi! I'm Commerce & CRM AI. {capabilities_by_role[role]}\n\n"
-            "Ask me anything about our products, revenue trends, promotions, or CRM pipeline—or click one of the prompts below."
+            f"Hi! I'm Philco Copilot. {capabilities_by_role.get(role, '')}\n\n"
+            "Ask me anything about tasks, matters, billing, or handbook guidance—or click one of the prompts below."
         )
 
     if intent == "thanks":
         return "You're welcome! Let me know if there's anything else you'd like to look up."
 
     if intent == "farewell":
-        return "Goodbye! Feel free to reach out whenever you need e-commerce metrics or CRM pipeline insights."
+        return "Goodbye! Feel free to reach out whenever you need Philco matter, task, or billing insights."
 
     if intent == "ack":
-        return "Sounds good! Let me know whenever you want to dig into another product, metric, or CRM deal."
+        return "Sounds good! Let me know whenever you want to dig into another task, matter, or client."
 
     if role == "intern":
         examples = [
-            "What's our monthly revenue trend?",
-            "Show top products in Home & Kitchen",
-            "Which promotions are running?",
-            "How is the CRM deals pipeline looking?",
+            "Show Task Team 1 tasks",
+            "Search blue lantern exhibit provenance",
+            "What does the handbook say about review handoff?",
+            "Show shared FAQs",
         ]
-    elif role == "analyst":
+    elif role == "hr":
         examples = [
-            "Which warehouses have low stock alerts?",
-            "Show products with the highest gross margin",
-            "Summarize recent price revisions",
-            "Which CRM deals are open or rotting?",
+            "Show HR Operations tasks",
+            "List active clients in the directory",
+            "Search onboarding verification checklist",
+            "What does the handbook say about onboarding?",
         ]
     else:
         examples = [
-            "Show monthly revenue trend and MoM growth",
-            "List recent payment settlements",
-            "Look up top VIP customer accounts",
-            "Show recent RBAC denied audit events",
+            "Show monthly billing summary",
+            "List top matters by WIP",
+            "Show client retainers and YTD billing",
+            "Show billing rates by practice area",
         ]
 
     joined = "\n• ".join(examples)
-    return f"{capabilities_by_role[role]}\n\nYou can ask naturally, for example:\n• {joined}"
+    return f"{capabilities_by_role.get(role, '')}\n\nYou can ask naturally, for example:\n• {joined}"

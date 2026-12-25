@@ -184,7 +184,7 @@ async def get_health_status() -> dict[str, Any]:
     from ...llm.embedder import EMBED_MODEL, OLLAMA_URL, is_local_ollama_url
 
     chat_model = CHAT_MODEL
-    sqlite_ok = False
+    pg_ok = False
     indexed_chunks = 0
     embedded_chunks = 0
     ollama_ready = False
@@ -193,18 +193,17 @@ async def get_health_status() -> dict[str, Any]:
     try:
         conn = get_connection()
         try:
-            row = conn.execute("SELECT COUNT(*) AS cnt FROM rag_chunks").fetchone()
+            row = conn.execute("SELECT COUNT(*) AS cnt FROM philco.passage").fetchone()
             indexed_chunks = int(row["cnt"]) if row else 0
-            emb_row = conn.execute(
-                "SELECT COUNT(*) AS cnt FROM rag_chunks WHERE embedding_model = ? AND embedding_json <> ''",
-                (EMBED_MODEL,),
-            ).fetchone()
-            embedded_chunks = int(emb_row["cnt"]) if emb_row else 0
-            sqlite_ok = True
+            has_emb = conn.execute("SELECT to_regclass('philco.embedding') AS name").fetchone()
+            if has_emb and has_emb["name"]:
+                emb_row = conn.execute("SELECT COUNT(*) AS cnt FROM philco.embedding").fetchone()
+                embedded_chunks = int(emb_row["cnt"]) if emb_row else 0
+            pg_ok = True
         finally:
             conn.close()
     except Exception:
-        sqlite_ok = False
+        pg_ok = False
 
     try:
         async with httpx.AsyncClient(trust_env=not is_local_ollama_url(OLLAMA_URL), timeout=1.5) as client:
@@ -218,8 +217,10 @@ async def get_health_status() -> dict[str, Any]:
     return {
         "pep": "active",
         "runtime": "python-fastapi",
+        "database_backend": "postgresql",
         "database_path": str(get_db_path()),
-        "sqlite_ready": sqlite_ok,
+        "postgres_ready": pg_ok,
+        "sqlite_ready": pg_ok,
         "indexed_chunks": indexed_chunks,
         "embedded_chunks": embedded_chunks,
         "embed_model": EMBED_MODEL,

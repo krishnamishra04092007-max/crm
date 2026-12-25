@@ -8,6 +8,7 @@ from .copilot import router as copilot_router
 from .dashboard import router as dashboard_router
 from .deals import router as deals_router
 from .leads import router as leads_router
+from .philco import router as philco_router
 from .pipelines import router as pipelines_router
 from .products import router as products_router
 from .quotes import router as quotes_router
@@ -17,6 +18,7 @@ ALL_ROUTERS = (
     auth_router,
     rbac_router,
     copilot_router,
+    philco_router,
     dashboard_router,
     deals_router,
     pipelines_router,
