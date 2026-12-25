@@ -2,9 +2,11 @@
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 import psycopg
+from psycopg import sql
 from psycopg.rows import dict_row
 
 from corpus import KINDS
@@ -86,6 +88,18 @@ def lexical(cur, args, limit):
     """, {"query": args.query, "task": args.task, "kind": args.kind, "limit": limit}).fetchall()
 
 
+def _parse_pgvector_version(ver_str):
+    parts = []
+    for part in (ver_str or "").split(".")[:3]:
+        digits = "".join(ch for ch in part if ch.isdigit())
+        if not digits:
+            break
+        parts.append(int(digits))
+    while len(parts) < 3:
+        parts.append(0)
+    return tuple(parts[:3])
+
+
 def vector(cur, args, limit):
     ready = cur.execute("SELECT to_regclass('philco.embedding') AS name").fetchone()["name"]
     if ready is None:
@@ -94,6 +108,18 @@ def vector(cur, args, limit):
     embedding = vector_text(model.encode(args.query, normalize_embeddings=True))
     if args.exact:
         cur.execute("SET LOCAL enable_indexscan=off")
+    else:
+        ext_row = cur.execute("SELECT extversion FROM pg_extension WHERE extname='vector'").fetchone()
+        ext_ver = ext_row["extversion"] if ext_row else "0.0.0"
+        if _parse_pgvector_version(ext_ver) >= (0, 8, 0):
+            cur.execute("SET LOCAL hnsw.iterative_scan = relaxed_order")
+            cur.execute("SET LOCAL hnsw.max_scan_tuples = 20000")
+        else:
+            print(
+                f"Warning: pgvector {ext_ver} is below 0.8.0; falling back to --exact.",
+                file=sys.stderr,
+            )
+            cur.execute("SET LOCAL enable_indexscan=off")
     return cur.execute(f"""
         SELECT {RESULT_FIELDS},1-(e.embedding OPERATOR(public.<=>) %(embedding)s::public.vector) AS score
         FROM philco.embedding e JOIN philco.passage p ON p.id=e.passage_id
@@ -171,13 +197,16 @@ def main():
     find.add_argument("--task")
     find.add_argument("--limit", type=int, choices=range(1, 21), default=5)
     find.add_argument("--exact", action="store_true")
+    find.add_argument("--role", choices=("manager", "hr", "intern"))
     context = commands.add_parser("context")
     context.add_argument("task")
     context.add_argument("--section", type=int, default=1)
     context.add_argument("--radius", type=int, choices=range(0, 6), default=1)
+    context.add_argument("--role", choices=("manager", "hr", "intern"))
     handbook = commands.add_parser("knowledge")
     handbook.add_argument("query")
     handbook.add_argument("--limit", type=int, choices=range(1, 21), default=5)
+    handbook.add_argument("--role", choices=("manager", "hr", "intern"))
     args = parser.parse_args()
     if args.command == "index" and args.max_chunks is not None and args.max_chunks < 1:
         parser.error("--max-chunks must be positive")
@@ -190,6 +219,8 @@ def main():
             else:
                 conn.execute("SET TRANSACTION READ ONLY")
                 conn.execute("SET LOCAL statement_timeout='60s'")
+                if args.role:
+                    conn.execute(sql.SQL("SET LOCAL ROLE {}").format(sql.Identifier(f"philco_{args.role}")))
                 with conn.cursor(row_factory=dict_row) as cur:
                     action = {"search": search, "context": expand, "knowledge": knowledge}[args.command]
                     result = action(cur, args)
