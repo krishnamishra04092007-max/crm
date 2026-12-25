@@ -44,7 +44,7 @@ uv run --with "psycopg[binary]>=3.2,<4" python setup.py verify --rehash
 
 For an existing server, set `PHILCO_DATABASE_URL` to a fresh development database and run `install` (or `migrate` on an existing `philco` schema). The installer needs schema creation and permission to create and assume `philco_app` and the three reader groups. Use a dedicated cluster because PostgreSQL roles are cluster-wide. For a small trial use `install --mb 1` in a separate database.
 
-Installation creates typed tables, loads parents before dependents, streams generated passages via COPY, indexes text, applies reader policies and `005_app.sql` hardening, and verifies data before committing. Failure rolls back the installation. An existing `philco` schema stops installation; use `migrate` or `verify` for an existing dataset. The reporting date is 2025-12-31. This release uses templates for load testing and retrieval exercises.
+Installation creates typed tables, loads parents before dependents, streams generated passages via COPY, indexes text, applies reader policies and `005_app.sql` / `006_task_status.sql` hardening, and verifies data before committing. Failure rolls back the installation. An existing `philco` schema stops installation; use `migrate` or `verify` for an existing dataset. The reporting date is 2025-12-31. This release uses templates for load testing and retrieval exercises.
 
 ## Query the database
 

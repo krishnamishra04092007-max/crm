@@ -318,6 +318,56 @@ def verify(conn, rehash=False):
         conn.execute("RESET ROLE")
     checks["intern_lexical_retrieval"] = "passed"
 
+    # Verify 006_task_status.sql policy, trigger, and per-role transition guards
+    pol = conn.execute(
+        "SELECT policyname FROM pg_policies "
+        "WHERE schemaname='philco' AND tablename='tasks' AND policyname='task_update'"
+    ).fetchone()
+    trig = conn.execute(
+        "SELECT tgenabled FROM pg_trigger t "
+        "JOIN pg_class c ON c.oid = t.tgrelid "
+        "JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "WHERE n.nspname = 'philco' AND c.relname = 'tasks' "
+        "AND t.tgname = 'task_status_update_guard' AND NOT t.tgisinternal"
+    ).fetchone()
+    if not pol or not trig or trig[0] == "D":
+        raise ValueError("task_update policy or task_status_update_guard trigger is missing/disabled")
+
+    try:
+        with conn.transaction():
+            conn.execute("SET LOCAL ROLE philco_intern")
+            _expect_privilege_error(
+                conn,
+                "UPDATE philco.tasks SET title = 'tampered' WHERE id = 'T-000001'",
+                label="intern UPDATE title",
+            )
+            _expect_privilege_error(
+                conn,
+                "UPDATE philco.tasks SET status = 'approved' WHERE id = 'T-000001'",
+                label="intern UPDATE status=approved",
+            )
+            invisible_updated = conn.execute(
+                "UPDATE philco.tasks SET status = 'in_progress' WHERE id = 'T-000017' RETURNING id"
+            ).fetchone()
+            if invisible_updated is not None:
+                raise ValueError("Intern updated a non-visible HR task")
+            raise _RollbackProbe()
+    except _RollbackProbe:
+        pass
+
+    try:
+        with conn.transaction():
+            conn.execute("SET LOCAL ROLE philco_manager")
+            mgr_updated = conn.execute(
+                "UPDATE philco.tasks SET status = 'approved' WHERE id = 'T-000003' RETURNING id"
+            ).fetchone()
+            if mgr_updated is None:
+                raise ValueError("Manager could not update task status")
+            raise _RollbackProbe()
+    except _RollbackProbe:
+        pass
+    checks["task_status_update_guards"] = "passed"
+
     return {
         "logical_source_bytes": body_bytes, "target_bytes": target,
         "philco_table_and_index_bytes": int(physical), "passages": count,
@@ -343,7 +393,8 @@ def install(conn, target):
     print("3/4 Build indexes, reader policies and app hardening", flush=True)
     conn.execute((SQL / "003_indexes_access.sql").read_text(encoding="utf-8"), prepare=False)
     ensure_app_role(conn)
-    conn.execute((SQL / "005_app.sql").read_text(encoding="utf-8"), prepare=False)
+    for app_sql in ("005_app.sql", "006_task_status.sql"):
+        conn.execute((SQL / app_sql).read_text(encoding="utf-8"), prepare=False)
     print("4/4 Verify billing, source volume, access policy and retrieval", flush=True)
     return verify(conn)
 
@@ -357,7 +408,8 @@ def migrate(conn):
             raise ValueError("Schema philco does not exist. Run install first.")
         before_counts = capture_role_counts(conn)
         ensure_app_role(conn)
-        conn.execute((SQL / "005_app.sql").read_text(encoding="utf-8"), prepare=False)
+        for app_sql in ("005_app.sql", "006_task_status.sql"):
+            conn.execute((SQL / app_sql).read_text(encoding="utf-8"), prepare=False)
         after_counts = capture_role_counts(conn)
         for group in GROUPS:
             for table in COUNTED_TABLES:
