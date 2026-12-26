@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-_ENTITY_ID_RE = re.compile(r"\b(?:T-\d{6}|CL-\d{5}|MAT-\d{5})\b")
+_ENTITY_ID_RE = re.compile(r"\b(?:T|M|MAT|INV|C|CL)-\d{1,6}\b")
 _ISO_DATE_RE = re.compile(r"\b\d{4}-\d{1,2}(?:-\d{1,2})?\b")
 _LIST_NUM_RE = re.compile(r"(?m)^\s*\d+[.)]\s+")
 _ORDINAL_RE = re.compile(r"\b\d+(?:st|nd|rd|th)\b", re.I)

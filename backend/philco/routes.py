@@ -1,6 +1,7 @@
 """REST API routes under /api/philco matching the Philco frontend contract."""
 from __future__ import annotations
 
+import asyncio
 import json
 import threading
 import time
@@ -695,7 +696,8 @@ async def post_audit(
         raise HTTPException(status_code=400, detail="Audit detail must be a JSON object.")
 
     # Actor, role and time always come from the verified session, never from body.
-    recorded = record_audit(
+    recorded = await asyncio.to_thread(
+        record_audit,
         action,
         outcome="allow",
         actor_user_id=user["id"],

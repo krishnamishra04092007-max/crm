@@ -1,6 +1,7 @@
 """Role-scoped Philco copilot intent router, SQL fact queries, lexical RAG, and answer guard."""
 from __future__ import annotations
 
+import asyncio
 import re
 from datetime import date
 from typing import Any
@@ -8,13 +9,14 @@ from typing import Any
 from psycopg import errors as pg_errors
 from psycopg.rows import dict_row
 
-from backend.llm.chat_client import CHAT_MODEL, ask_gemma_llm
+from backend.llm.chat_client import CHAT_MODEL
 from backend.query.forecast import advance_month_ym, forecast_next_months, is_newest_month_partial
 
 from .audit import record_audit
 from .capabilities import ROLE_LABELS, has_capability, restricted_response
 from .db import scoped
 from .grounding import find_ungrounded_ids, find_ungrounded_numbers
+from .llm import ask_philco_llm
 from .mapping import ALLOWED_TASK_COLUMNS_BASE, MANAGER_TASK_COLUMNS, TASK_STATUS_LABEL
 
 DEFAULT_AS_OF = "2025-12-31"
@@ -46,38 +48,49 @@ def classify_intent(query: str) -> str:
         return "greeting"
     if _TASK_ID_RE.search(q):
         return "task_detail"
+    # Check handbook/policy/FAQ intents BEFORE billing/data keywords
+    if re.search(
+        r"\b(?:handbook|faq|faqs|onboarding|leave\s+policy|hours\s+policy|bar\s+council|cle\s+audit|compliance|verification\s+documents|guide|checklist)\b",
+        q_low,
+    ):
+        return "handbook_faq"
+    is_definition_question = bool(
+        re.search(r"\b(?:what\s+does\b.*\bmean|meaning\s+of|define|definition\s+of)\b", q_low)
+    )
     if re.search(r"\b(?:forecast|predict|projection|next\s+month)\b", q_low) and re.search(
         r"\b(?:billing|billed|revenue|invoice|invoices|sales|income)\b", q_low
     ):
         return "billing_forecast"
-    if re.search(r"\b(?:overdue|unpaid|pending)\b", q_low) and re.search(
-        r"\b(?:invoice|invoices|billing|billed|payment|payments)\b", q_low
+    if (
+        not is_definition_question
+        and re.search(r"\b(?:overdue|unpaid|pending|outstanding)\b", q_low)
+        and re.search(r"\b(?:invoice|invoices|billing|billed|payment|payments|balance|amount)\b", q_low)
     ):
         return "billing_overdue"
     if re.search(r"\b(?:billing\s+rates?|hourly\s+rates?|rate\s+card|seniority\s+rates?|paralegal\s+rates?|partner\s+rates?)\b", q_low):
         return "billing_rates"
-    if re.search(r"\b(?:billing|invoice|invoices|billed|paid|outstanding|revenue)\b", q_low) and not re.search(
-        r"\b(?:client|clients)\b", q_low
+    if (
+        not is_definition_question
+        and re.search(r"\b(?:billing|invoice|invoices|billed|paid|outstanding|revenue)\b", q_low)
+        and not re.search(r"\b(?:client|clients)\b", q_low)
     ):
         return "billing_summary"
     if re.search(r"\b(?:practice\s+areas?|headcount|target\s+hours)\b", q_low):
         return "practice_areas"
-    if re.search(r"\b(?:matter|matters|wip|budget\s+cap)\b", q_low):
+    if re.search(
+        r"\b(?:open\s+matters?|matters?\s+in\s+progress|matters?\s+wip|wip|budget\s+cap|list\s+matters?|show\s+matters?|active\s+matters?|all\s+matters?)\b",
+        q_low,
+    ):
         return "matters_wip"
     if re.search(r"\b(?:client|clients)\b", q_low):
         if re.search(r"\b(?:retainer|billed|ytd|spend|revenue|financial|financials|money|amount)\b", q_low):
             return "client_financials"
         return "client_directory"
     if re.search(
-        r"\b(?:task|tasks|workload|in\s+review|due\s+soon|due\s+soonest|assigned|my\s+team|team\s+1|hr\s+operations|counts?\s+by\s+team|counts?\s+by\s+status)\b",
+        r"\b(?:task|tasks|workload|in\s+review|due\s+soon|due\s+soonest|assigned|my\s+team|team\s+1|team\s+2|hr\s+operations|counts?\s+by\s+team|counts?\s+by\s+status)\b",
         q_low,
     ):
         return "task_list"
-    if re.search(
-        r"\b(?:handbook|faq|faqs|onboarding|leave\s+policy|hours\s+policy|bar\s+council|cle\s+audit|compliance|verification\s+documents|guide|checklist)\b",
-        q_low,
-    ):
-        return "handbook_faq"
     return "passage_search"
 
 
@@ -239,7 +252,9 @@ def _handle_task_list(query: str, role: str, as_of: str) -> tuple[dict[str, Any]
 
     if "team 1" in q_low:
         where.append("team = 'Task Team 1'")
-    elif "hr operations" in q_low:
+    elif "team 2" in q_low:
+        where.append("team = 'Task Team 2'")
+    elif "hr operations" in q_low or "hr team" in q_low:
         where.append("team = 'HR Operations'")
 
     where_sql = ("WHERE " + " AND ".join(where)) if where else ""
@@ -247,12 +262,29 @@ def _handle_task_list(query: str, role: str, as_of: str) -> tuple[dict[str, Any]
     with scoped(role) as conn:
         with conn.cursor(row_factory=dict_row) as cur:
             counts = cur.execute(
-                "SELECT team, status, count(id) AS cnt FROM philco.tasks GROUP BY team, status ORDER BY team, status"
+                f"SELECT team, status, count(id) AS cnt FROM philco.tasks {where_sql} GROUP BY team, status ORDER BY team, status",
+                params,
             ).fetchall()
             rows = cur.execute(
                 f"SELECT id, team, title, status, due, reviewer FROM philco.tasks {where_sql} ORDER BY {order_by} LIMIT 8",
                 params,
             ).fetchall()
+
+    if where and not rows:
+        return (
+            {
+                "title": f"Visible Tasks ({label})",
+                "badge": f"{label} · 0 Tasks",
+                "restricted": False,
+                "body": "No visible tasks match that filter.",
+                "spoken": "No visible tasks match that filter.",
+                "bullets": [],
+                "resources": [],
+                "meta": f"as of {as_of}",
+            },
+            set(),
+            0,
+        )
 
     total_visible = sum(int(c["cnt"]) for c in counts)
     by_status: dict[str, int] = {}
@@ -544,21 +576,13 @@ def _handle_practice_areas(role: str, as_of: str) -> tuple[dict[str, Any], set[s
     )
 
 
-async def _handle_lexical_rag(
-    query: str,
+def _fetch_lexical_records(
+    tsq_str: str,
     role: str,
-    as_of: str,
     *,
     prefer_handbook: bool,
-) -> tuple[dict[str, Any], set[str], int, bool]:
-    tsq_str = build_or_tsquery(query)
-    if not tsq_str:
-        tsq_str = query.strip()
-
+) -> list[dict[str, Any]]:
     passages: list[dict[str, Any]] = []
-    handbook: list[dict[str, Any]] = []
-    faqs: list[dict[str, Any]] = []
-
     with scoped(role) as conn:
         with conn.cursor(row_factory=dict_row) as cur:
             handbook = cur.execute(
@@ -593,11 +617,49 @@ async def _handle_lexical_rag(
                     {"tsq": tsq_str},
                 ).fetchall()
 
-    combined = sorted(
+    return sorted(
         [*handbook, *faqs, *passages],
         key=lambda r: float(r.get("score") or 0.0),
         reverse=True,
     )[:5]
+
+
+def _check_response_grounding(
+    resp: dict[str, Any],
+    retrieved_ids: set[str],
+    facts_text: str | None = None,
+) -> bool:
+    """Return True if any ungrounded ID or number appears in body, bullets, or resources."""
+    parts = [
+        str(resp.get("body") or ""),
+        *[str(b) for b in (resp.get("bullets") or [])],
+        *[str(r) for r in (resp.get("resources") or [])],
+    ]
+    combined_text = "\n".join(parts)
+    if find_ungrounded_ids(combined_text, retrieved_ids):
+        return True
+    if facts_text is not None and find_ungrounded_numbers(combined_text, facts_text):
+        return True
+    return False
+
+
+async def _handle_lexical_rag(
+    query: str,
+    role: str,
+    as_of: str,
+    *,
+    prefer_handbook: bool,
+) -> tuple[dict[str, Any], set[str], int, bool]:
+    tsq_str = build_or_tsquery(query)
+    if not tsq_str:
+        tsq_str = query.strip()
+
+    combined = await asyncio.to_thread(
+        _fetch_lexical_records,
+        tsq_str,
+        role,
+        prefer_handbook=prefer_handbook,
+    )
 
     label = ROLE_LABELS[role]
     if not combined:
@@ -638,24 +700,31 @@ async def _handle_lexical_rag(
         "Answer ONLY from the quoted records below and cite their [citation] tags:\n"
         + facts_text
     )
-    llm_reply, llm_used = await ask_gemma_llm(
+    llm_reply, llm_used = await ask_philco_llm(
         role=role,
         question=query,
-        history=[],
         context_summary=prompt_ctx,
-        conversational_only=False,
     )
 
     guard_failed = False
     model_unavailable = llm_reply is None or llm_used == "fallback"
     final_body = deterministic_body if model_unavailable else str(llm_reply).strip()
 
-    if not model_unavailable:
-        bad_ids = find_ungrounded_ids(final_body, retrieved_ids)
-        bad_nums = find_ungrounded_numbers(final_body, facts_text)
-        if bad_ids or bad_nums:
-            final_body = deterministic_body
-            guard_failed = True
+    resp_candidate: dict[str, Any] = {
+        "title": str(combined[0]["title"]),
+        "badge": f"{label} · {len(combined)} Match(es)",
+        "restricted": False,
+        "body": final_body,
+        "spoken": final_body[:240],
+        "bullets": bullets,
+        "resources": resources,
+    }
+
+    if not model_unavailable and _check_response_grounding(resp_candidate, retrieved_ids, facts_text):
+        final_body = deterministic_body
+        resp_candidate["body"] = final_body
+        resp_candidate["spoken"] = final_body[:240]
+        guard_failed = True
 
     meta_parts = [f"as of {as_of}"]
     if model_unavailable:
@@ -663,17 +732,9 @@ async def _handle_lexical_rag(
     elif not guard_failed:
         meta_parts.insert(0, f"model: {CHAT_MODEL}")
 
+    resp_candidate["meta"] = " · ".join(meta_parts)
     return (
-        {
-            "title": str(combined[0]["title"]),
-            "badge": f"{label} · {len(combined)} Match(es)",
-            "restricted": False,
-            "body": final_body,
-            "spoken": final_body[:240],
-            "bullets": bullets,
-            "resources": resources,
-            "meta": " · ".join(meta_parts),
-        },
+        resp_candidate,
         retrieved_ids,
         len(combined),
         guard_failed,
@@ -682,13 +743,14 @@ async def _handle_lexical_rag(
 
 async def run_philco_copilot(query: str, user: dict[str, Any]) -> dict[str, Any]:
     role = str(user["role"])
-    as_of, ref_day = _get_as_of(role)
+    as_of, ref_day = await asyncio.to_thread(_get_as_of, role)
     intent = classify_intent(query)
     query_preview = (query or "").strip()[:200]
 
     if not has_capability(role, intent):
         resp = _cap_response(restricted_response(role, as_of=as_of), as_of)
-        record_audit(
+        await asyncio.to_thread(
+            record_audit,
             "copilot_query",
             outcome="deny",
             actor_user_id=user["id"],
@@ -708,25 +770,45 @@ async def run_philco_copilot(query: str, user: dict[str, Any]) -> dict[str, Any]
         if intent == "greeting":
             resp, retrieved_ids, result_count = _handle_greeting(role, as_of)
         elif intent == "task_detail":
-            resp, retrieved_ids, result_count, task_id = _handle_task_detail(query, role, as_of)
+            resp, retrieved_ids, result_count, task_id = await asyncio.to_thread(
+                _handle_task_detail, query, role, as_of
+            )
         elif intent == "task_list":
-            resp, retrieved_ids, result_count = _handle_task_list(query, role, as_of)
+            resp, retrieved_ids, result_count = await asyncio.to_thread(
+                _handle_task_list, query, role, as_of
+            )
         elif intent == "billing_summary":
-            resp, retrieved_ids, result_count = _handle_billing_summary(role, as_of)
+            resp, retrieved_ids, result_count = await asyncio.to_thread(
+                _handle_billing_summary, role, as_of
+            )
         elif intent == "billing_overdue":
-            resp, retrieved_ids, result_count = _handle_billing_overdue(role, as_of)
+            resp, retrieved_ids, result_count = await asyncio.to_thread(
+                _handle_billing_overdue, role, as_of
+            )
         elif intent == "billing_forecast":
-            resp, retrieved_ids, result_count = _handle_billing_forecast(role, as_of, ref_day)
+            resp, retrieved_ids, result_count = await asyncio.to_thread(
+                _handle_billing_forecast, role, as_of, ref_day
+            )
         elif intent == "matters_wip":
-            resp, retrieved_ids, result_count = _handle_matters_wip(role, as_of)
+            resp, retrieved_ids, result_count = await asyncio.to_thread(
+                _handle_matters_wip, role, as_of
+            )
         elif intent == "client_financials":
-            resp, retrieved_ids, result_count = _handle_clients(role, as_of, include_financials=True)
+            resp, retrieved_ids, result_count = await asyncio.to_thread(
+                _handle_clients, role, as_of, include_financials=True
+            )
         elif intent == "client_directory":
-            resp, retrieved_ids, result_count = _handle_clients(role, as_of, include_financials=False)
+            resp, retrieved_ids, result_count = await asyncio.to_thread(
+                _handle_clients, role, as_of, include_financials=False
+            )
         elif intent == "billing_rates":
-            resp, retrieved_ids, result_count = _handle_billing_rates(role, as_of)
+            resp, retrieved_ids, result_count = await asyncio.to_thread(
+                _handle_billing_rates, role, as_of
+            )
         elif intent == "practice_areas":
-            resp, retrieved_ids, result_count = _handle_practice_areas(role, as_of)
+            resp, retrieved_ids, result_count = await asyncio.to_thread(
+                _handle_practice_areas, role, as_of
+            )
         elif intent == "handbook_faq":
             resp, retrieved_ids, result_count, guard_error = await _handle_lexical_rag(
                 query, role, as_of, prefer_handbook=True
@@ -737,7 +819,8 @@ async def run_philco_copilot(query: str, user: dict[str, Any]) -> dict[str, Any]
             )
     except pg_errors.InsufficientPrivilege:
         resp = _cap_response(restricted_response(role, as_of=as_of), as_of)
-        record_audit(
+        await asyncio.to_thread(
+            record_audit,
             "copilot_query",
             outcome="deny",
             actor_user_id=user["id"],
@@ -749,9 +832,10 @@ async def run_philco_copilot(query: str, user: dict[str, Any]) -> dict[str, Any]
         return resp
 
     if not resp.get("restricted") and intent != "task_detail":
-        bad_ids = find_ungrounded_ids(str(resp.get("body") or ""), retrieved_ids)
-        if bad_ids:
+        if _check_response_grounding(resp, retrieved_ids):
             resp["body"] = "Summary could not be verified against retrieved records."
+            resp["bullets"] = []
+            resp["resources"] = []
             guard_error = True
 
     resp = _cap_response(resp, as_of)
@@ -764,7 +848,8 @@ async def run_philco_copilot(query: str, user: dict[str, Any]) -> dict[str, Any]
     if task_id:
         audit_detail["taskId"] = task_id
     outcome = "error" if guard_error else ("deny" if resp.get("restricted") else "allow")
-    record_audit(
+    await asyncio.to_thread(
+        record_audit,
         "copilot_query",
         outcome=outcome,
         actor_user_id=user["id"],
