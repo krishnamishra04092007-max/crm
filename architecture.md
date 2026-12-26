@@ -1,11 +1,11 @@
-# CommerceCRM × Copilot-RAG — Implemented Architecture
+# Philco Legal Operations & Legacy CommerceCRM Backend — Implemented Architecture
 
-> **Document Status**: Implemented Architecture (Phases 2–4 Complete)
-> **Primary Runtime**: Next.js 16.5.1 frontend (`src/`) + Python FastAPI backend (`backend/`) + SQLite WAL store (`database/ecommerce_crm.sqlite`) + local Ollama (`nomic-embed-text:latest`, configurable via `CHAT_MODEL`, default `gemma4:e4b`).
+> **Document Status**: Implemented Architecture (Philco Integration)
+> **Primary Runtime**: React 19 + Vite frontend (`philco-frontend/`) + Philco FastAPI backend (`backend/philco/`, `backend/philco_main.py`) + PostgreSQL (`database/philco-postgres/`) + local Ollama (`CHAT_MODEL`, default `gemma4:e4b`).
+> **Legacy Note**: The old Next.js e-commerce CRM frontend was removed and is preserved at git tag `crm-ecommerce-v1`. The legacy e-commerce FastAPI backend (`backend/api/`, `backend/policy/`, `database/ecommerce_crm.sqlite`) remains intact.
 > **Core Invariants**:
-> - **PEPs only enforce; all authorization decisions live in the PDP (deny by default).**
-> - **Sole vector & relational store**: `rag_chunks` and transactional/ERP tables inside `database/ecommerce_crm.sqlite` (with `CRM_DB_PATH` override for temporary DB tests).
-> - **Preserved external contract**: Existing 46 API paths and response shapes remain compatible with the Next.js UI.
+> - **PEPs only enforce; all authorization decisions live in the PDP / role-scoped DB roles (deny by default).**
+> - **Philco frontend (`philco-frontend/`) uses `httpOnly` cookie sessions (`credentials: 'include'`) and never bundles mock credentials or `lawFirmDataset.json` in `VITE_DATA_MODE=api` builds.**
 
 ---
 
@@ -31,7 +31,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    User([User / Next.js UI]) --> API[api/copilot.py<br/>/api/copilot/ask, /sql, /rag/search]
+    User([User / Philco Vite UI]) --> API[api/copilot.py / backend/philco/routes.py]
     API --> PEP_Sess[policy/pep/session.py<br/>Verify HMAC cookie / Bearer]
     PEP_Sess -->|401 if missing/invalid| User
     PEP_Sess --> PEP_In[policy/pep/input.py<br/>Input PEP]
@@ -88,7 +88,8 @@ flowchart LR
 | **Vector Store** (`backend/vectorstore/`) | `sqlite_store.py` | `diff_rag_chunks`, non-deleting `upsert_rag_chunks`, `index_rag_chunks`, role-filtered `vector_search` (cosine + lexical tie-break + offline lexical fallback). | Query text / candidate chunks | Diff report, upsert counts, ranked `hits` |
 | **Audit** (`backend/audit/`) | `logger.py` | Append-only `log_audit_event` (truncating `request_detail` to 1,000 chars) and manager-only `list_recent_audit_logs`. | Event metadata | Inserted `audit_id` / audit rows |
 | **CRM & DB** (`backend/crm/`, `backend/db/`) | `crm/repositories.py`, `db/client.py`, `db/seed.py` | Sole WAL SQLite factory (`CRM_DB_PATH`-aware), CRM CRUD/dashboard queries, and role-based PII masking (`mask_email`, `mask_phone`, `mask_text_pii`, `mask_activity`, etc.). | SQLite queries, caller `role` | Role-masked CRM records and dashboard KPIs |
-| **Frontend** (`src/`) | Next.js App Router (`src/app/*`, `src/frontend/*`) | UI shell, CRM/ERP views, RBAC sign-in/matrix/audit view (no hardcoded PINs; conditional quick-switch via `ALLOW_DEMO_SWITCH`; handles empty `quotes` for `intern`), and Copilot panel. | User actions, `HttpOnly` session cookie | HTTP calls proxied via `/api/*` |
+| **Philco Frontend** (`philco-frontend/`) | `src/App.tsx`, `src/services/*`, `src/components/*` | Vite + React 19 + Tailwind v4 UI, cookie-based session auth, role-scoped workspace views, and Philco Copilot panel. | User actions, `HttpOnly` session cookie (`philco_session`) | HTTP calls to `/api/philco/*` |
+| **Philco API** (`backend/philco/`) | `routes.py`, `copilot.py`, `mapping.py`, `audit.py`, `security.py`, `db.py` | Role-scoped PostgreSQL queries, grounded Copilot intent router, append-only audit log, and billing summary. | FastAPI `Request`, `philco_session` cookie | JSON responses under `/api/philco/*` |
 
 ---
 
@@ -96,20 +97,23 @@ flowchart LR
 
 ```text
 crm/
-├── .env.example                      # Required/optional env template (RBAC_SESSION_SECRET, PINs, flags)
+├── .env.example                      # Required/optional env template
 ├── .gitignore                        # Ignores __pycache__/, *.pyc, *.sqlite-wal, *.sqlite-shm, .env*
-├── AGENTS.md                         # Next.js agent guidance
-├── README.md                         # Setup, Ollama, ingestion (--dry-run/--run), run, test & limits
+├── AGENTS.md                         # Agent guidance
+├── README.md                         # Setup, PostgreSQL, seed, run, test & smoke
 ├── architecture.md                   # Implemented architecture specification
-├── package.json
-├── next.config.ts                    # Proxies /api/* -> FastAPI + 120s proxyTimeout
+├── package.json                      # Root scripts (dev, dev:api, dev:web, build, smoke)
+├── philco-frontend/                  # Active Vite + React 19 + TypeScript Philco frontend
 ├── scripts/
-│   └── dev.mjs                       # Spawns uvicorn backend.main:app + Next.js
+│   ├── dev.mjs                       # Legacy backend dev script
+│   ├── dev-philco.mjs                # Spawns uvicorn backend.philco_main:app + philco-frontend
+│   └── smoke-philco.mjs              # End-to-end API & RBAC smoke test
 ├── agents/                           # Workload AGENT.md registry aligned to refactored modules
 ├── database/
+│   ├── philco-postgres/              # PostgreSQL schema, setup, and synthetic legal ops corpus
 │   ├── README.md
 │   ├── diagnostics.py
-│   ├── ecommerce_crm.sqlite          # Sole active WAL SQLite DB (24 tables, 3 views, 164+ rag_chunks)
+│   ├── ecommerce_crm.sqlite          # Legacy WAL SQLite DB (24 tables, 3 views, 164+ rag_chunks)
 │   └── schema.sql
 ├── data/                             # Legacy unused SQLite artifacts kept on disk but untracked in git
 ├── backend/

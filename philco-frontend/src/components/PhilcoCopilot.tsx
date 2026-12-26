@@ -23,14 +23,13 @@ import {
 import {
   ROLE_META,
   TASK_STATUS_LABEL,
-  TASK_TABLE,
   getVisibleTasks,
   mapResourceToView,
   type CopilotResponse,
   type TaskItem,
   type UserRole,
-} from '@/data/philcoKnowledge';
-import { philcoApi } from '@/services';
+} from '@/data/philcoTypes';
+import { IS_API_MODE, philcoApi } from '@/services';
 
 interface SpeechRecognitionResultAlternativeLike {
   transcript: string;
@@ -565,9 +564,12 @@ export default function PhilcoCopilot({
     stopSpeaking();
   }, []);
 
-  const taskSource = liveTasks && liveTasks.length > 0 ? liveTasks : TASK_TABLE;
+  const taskSource = liveTasks ?? [];
   const meta = ROLE_META[role];
-  const visibleTasks = useMemo(() => getVisibleTasks(role, taskSource), [role, taskSource]);
+  const visibleTasks = useMemo(
+    () => (IS_API_MODE ? taskSource : getVisibleTasks(role, taskSource)),
+    [role, taskSource]
+  );
   const filteredTasks = useMemo(() => {
     const q = taskFilter.trim().toLowerCase();
     if (!q) return visibleTasks;
@@ -575,11 +577,12 @@ export default function PhilcoCopilot({
       (t) =>
         t.id.toLowerCase().includes(q) ||
         t.title.toLowerCase().includes(q) ||
-        t.matter.toLowerCase().includes(q)
+        (t.matter ?? t.matterId ?? '').toLowerCase().includes(q)
     );
   }, [visibleTasks, taskFilter]);
 
   const recordAudit = (trimmed: string, res: CopilotResponse) => {
+    if (IS_API_MODE) return;
     void philcoApi.logInteraction({
       userName: userName || meta.label,
       userEmail: userEmail || `${role}@philco.co`,

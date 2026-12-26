@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
   Lock,
@@ -10,10 +10,9 @@ import {
 } from "lucide-react";
 import {
   PHILCO_AUDIT_EVENT,
-  getAuditLog,
   type PhilcoAuditEntry,
   type UserRole,
-} from "@/data/philcoKnowledge";
+} from "@/data/philcoTypes";
 import { IS_API_MODE, philcoApi } from "@/services";
 
 function formatShortAgo(ts: number): string {
@@ -26,34 +25,44 @@ function formatShortAgo(ts: number): string {
   return `${d}d ago`;
 }
 
-function useLiveAuditLog(): PhilcoAuditEntry[] {
-  const [entries, setEntries] = useState<PhilcoAuditEntry[]>(() =>
-    IS_API_MODE ? [] : getAuditLog()
-  );
+function useLiveAuditLog(enabled: boolean) {
+  const [entries, setEntries] = useState<PhilcoAuditEntry[]>([]);
+  const [loading, setLoading] = useState<boolean>(enabled);
+  const [error, setError] = useState<string | null>(null);
+
+  const sync = useCallback(async () => {
+    if (!enabled) {
+      setEntries([]);
+      setLoading(false);
+      setError(null);
+      return;
+    }
+    setLoading(true);
+    try {
+      const items = await philcoApi.getAuditLog();
+      setEntries(Array.isArray(items) ? items : []);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load audit log.");
+    } finally {
+      setLoading(false);
+    }
+  }, [enabled]);
+
   useEffect(() => {
-    let active = true;
-    const sync = () => {
-      if (IS_API_MODE) {
-        void philcoApi
-          .getAuditLog()
-          .then((items) => {
-            if (active) setEntries(items);
-          })
-          .catch(() => {});
-      } else {
-        setEntries(getAuditLog());
-      }
+    void sync();
+    const onEvent = () => {
+      void sync();
     };
-    if (IS_API_MODE) sync();
-    window.addEventListener(PHILCO_AUDIT_EVENT, sync);
-    window.addEventListener("storage", sync);
+    window.addEventListener(PHILCO_AUDIT_EVENT, onEvent);
+    window.addEventListener("storage", onEvent);
     return () => {
-      active = false;
-      window.removeEventListener(PHILCO_AUDIT_EVENT, sync);
-      window.removeEventListener("storage", sync);
+      window.removeEventListener(PHILCO_AUDIT_EVENT, onEvent);
+      window.removeEventListener("storage", onEvent);
     };
-  }, []);
-  return entries;
+  }, [sync]);
+
+  return { entries, loading, error, refresh: sync };
 }
 
 const ROLE_LABEL: Record<UserRole, string> = {
@@ -67,7 +76,7 @@ export function PhilcoActivityPreview({
 }: {
   onOpenFull: () => void;
 }) {
-  const entries = useLiveAuditLog();
+  const { entries, loading, error } = useLiveAuditLog(true);
   const blockedCount = entries.filter((e) => e.restricted).length;
   const internCount = entries.filter((e) => e.role === "intern").length;
   const hrCount = entries.filter((e) => e.role === "hr").length;
@@ -84,8 +93,11 @@ export function PhilcoActivityPreview({
             Philco Activity across Team
           </h2>
           <p className="cb-faint mt-0.5 text-[12px]">
-            {entries.length} logged prompts · {internCount} intern · {hrCount} HR ·{" "}
-            {blockedCount} restricted attempt{blockedCount === 1 ? "" : "s"}
+            {loading
+              ? "Loading audit activity..."
+              : error
+                ? error
+                : `${entries.length} logged prompts · ${internCount} intern · ${hrCount} HR · ${blockedCount} restricted attempt${blockedCount === 1 ? "" : "s"}`}
           </p>
         </div>
         <button
@@ -98,6 +110,12 @@ export function PhilcoActivityPreview({
         </button>
       </header>
 
+      {!loading && !error && entries.length === 0 && (
+        <div className="cb-muted rounded-[14px] bg-[var(--cb-glass-2)] px-4 py-4 text-[12.5px]">
+          No audit events recorded yet.
+        </div>
+      )}
+
       <div className="grid gap-2">
         {entries.slice(0, 4).map((e) => (
           <button
@@ -107,7 +125,7 @@ export function PhilcoActivityPreview({
             className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-[14px] bg-[var(--cb-glass-2)] px-3.5 py-2.5 text-left shadow-[inset_0_0_0_1px_var(--cb-line)] transition-colors hover:bg-[var(--cb-glass-3)]"
           >
             <span className="cb-well shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold">
-              {ROLE_LABEL[e.role]}
+              {ROLE_LABEL[e.role] ?? e.role}
             </span>
             <span className="min-w-0 flex-1 basis-[200px]">
               <b className="block truncate text-[13px] font-semibold">{e.query}</b>
@@ -150,23 +168,11 @@ export function PhilcoActivityView({
   toast: (msg: string) => void;
   onAskPhilco?: (prompt: string) => void;
 }) {
-  const entries = useLiveAuditLog();
+  const { entries, loading, error, refresh } = useLiveAuditLog(role === "manager");
   const [roleFilter, setRoleFilter] = useState<"all" | UserRole>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "cleared" | "blocked">("all");
   const [query, setQuery] = useState("");
-  const [selectedId, setSelectedId] = useState<string | null>(entries[0]?.id ?? null);
-
-  if (role !== "manager") {
-    return (
-      <div className="cb-pane grid place-items-center gap-2 px-6 py-16 text-center">
-        <Lock size={22} className="cb-muted" aria-hidden="true" />
-        <h2 className="text-[16px] font-bold">Manager Clearance Required</h2>
-        <p className="cb-muted max-w-md text-[13.5px]">
-          Only Managing Partners can inspect organization-wide Philco queries and blocked access attempts.
-        </p>
-      </div>
-    );
-  }
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -184,6 +190,18 @@ export function PhilcoActivityView({
       );
     });
   }, [entries, roleFilter, statusFilter, query]);
+
+  if (role !== "manager") {
+    return (
+      <div className="cb-pane grid place-items-center gap-2 px-6 py-16 text-center">
+        <Lock size={22} className="cb-muted" aria-hidden="true" />
+        <h2 className="text-[16px] font-bold">Manager Clearance Required</h2>
+        <p className="cb-muted max-w-md text-[13.5px]">
+          Only Managing Partners can inspect organization-wide Philco queries and blocked access attempts.
+        </p>
+      </div>
+    );
+  }
 
   const active = filtered.find((e) => e.id === selectedId) ?? filtered[0] ?? null;
   const internCount = entries.filter((e) => e.role === "intern").length;
@@ -266,21 +284,33 @@ export function PhilcoActivityView({
 
           <button
             type="button"
-            className="cb-btn cb-btn-sm"
+            disabled={IS_API_MODE}
+            title={IS_API_MODE ? "Audit log is append-only" : "Reset demo audit log"}
+            className={`cb-btn cb-btn-sm ${IS_API_MODE ? "cursor-not-allowed opacity-50" : ""}`}
             onClick={() => {
+              if (IS_API_MODE) return;
               void philcoApi
                 .clearAuditLog()
-                .then(() => toast("Audit log reset to baseline sample records"))
+                .then(() => {
+                  toast("Audit log reset to baseline sample records");
+                  void refresh();
+                })
                 .catch((err) =>
                   toast(err instanceof Error ? err.message : "Could not reset audit log")
                 );
             }}
           >
             <RotateCcw size={13} aria-hidden="true" />
-            Reset demo log
+            {IS_API_MODE ? "Append-only" : "Reset demo log"}
           </button>
         </div>
       </section>
+
+      {error && (
+        <div role="alert" className="cb-pane border border-[var(--cb-down)] px-4 py-3 text-[13px] text-[var(--cb-down)]">
+          {error}
+        </div>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.85fr)]">
         <section className="cb-pane overflow-hidden">
@@ -288,57 +318,63 @@ export function PhilcoActivityView({
             Recorded Philco Sessions ({filtered.length})
           </div>
           <div className="max-h-[480px] divide-y divide-[var(--cb-line)] overflow-y-auto">
-            {filtered.map((e) => {
-              const on = active?.id === e.id;
-              return (
-                <button
-                  key={e.id}
-                  type="button"
-                  onClick={() => setSelectedId(e.id)}
-                  className={`flex w-full min-w-0 flex-col gap-1.5 px-4 py-3 text-left transition-colors ${
-                    on ? "bg-[var(--cb-well)]" : "hover:bg-[var(--cb-surface-2)]"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span className="cb-well shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold">
-                        {ROLE_LABEL[e.role]}
-                      </span>
-                      <b className="truncate text-[13px] font-semibold">{e.userName}</b>
-                      <span className="cb-faint truncate text-[11.5px] max-sm:hidden">
-                        {e.userEmail}
+            {loading ? (
+              <div className="cb-muted px-4 py-12 text-center text-[13px]">
+                Loading audit log...
+              </div>
+            ) : (
+              filtered.map((e) => {
+                const on = active?.id === e.id;
+                return (
+                  <button
+                    key={e.id}
+                    type="button"
+                    onClick={() => setSelectedId(e.id)}
+                    className={`flex w-full min-w-0 flex-col gap-1.5 px-4 py-3 text-left transition-colors ${
+                      on ? "bg-[var(--cb-well)]" : "hover:bg-[var(--cb-surface-2)]"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="cb-well shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold">
+                          {ROLE_LABEL[e.role] ?? e.role}
+                        </span>
+                        <b className="truncate text-[13px] font-semibold">{e.userName}</b>
+                        <span className="cb-faint truncate text-[11.5px] max-sm:hidden">
+                          {e.userEmail}
+                        </span>
+                      </div>
+                      <span className="cb-faint shrink-0 text-[11px]">
+                        {formatShortAgo(e.timestamp)}
                       </span>
                     </div>
-                    <span className="cb-faint shrink-0 text-[11px]">
-                      {formatShortAgo(e.timestamp)}
-                    </span>
-                  </div>
-                  <p className="truncate text-[13px]">{e.query}</p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
-                        e.restricted || e.flagged
-                          ? "bg-[var(--cb-down-soft)] text-[var(--cb-down)]"
-                          : "bg-[var(--cb-up-soft)] text-[var(--cb-up)]"
-                      }`}
-                    >
-                      {e.restricted && <Lock size={10} aria-hidden="true" />}
-                      {!e.restricted && e.flagged && <TriangleAlert size={10} aria-hidden="true" />}
-                      {e.restricted ? "Blocked" : e.flagged ? "Blocker" : "Cleared"}
-                    </span>
-                    {e.taskId && (
-                      <span className="cb-well rounded px-1.5 py-0.5 text-[10.5px] font-semibold">
-                        {e.taskId}
+                    <p className="truncate text-[13px]">{e.query}</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
+                          e.restricted || e.flagged
+                            ? "bg-[var(--cb-down-soft)] text-[var(--cb-down)]"
+                            : "bg-[var(--cb-up-soft)] text-[var(--cb-up)]"
+                        }`}
+                      >
+                        {e.restricted && <Lock size={10} aria-hidden="true" />}
+                        {!e.restricted && e.flagged && <TriangleAlert size={10} aria-hidden="true" />}
+                        {e.restricted ? "Blocked" : e.flagged ? "Blocker" : "Cleared"}
                       </span>
-                    )}
-                    <span className="cb-faint truncate text-[11.5px]">
-                      {e.responseTitle}
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
-            {filtered.length === 0 && (
+                      {e.taskId && (
+                        <span className="cb-well rounded px-1.5 py-0.5 text-[10.5px] font-semibold">
+                          {e.taskId}
+                        </span>
+                      )}
+                      <span className="cb-faint truncate text-[11.5px]">
+                        {e.responseTitle}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+            {!loading && filtered.length === 0 && (
               <div className="cb-muted px-4 py-12 text-center text-[13px]">
                 No Philco queries match the selected filters.
               </div>
@@ -352,7 +388,7 @@ export function PhilcoActivityView({
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <span className="cb-well inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold">
-                    {ROLE_LABEL[active.role]} · {active.restricted ? "Blocked Attempt" : "Cleared Lookup"}
+                    {ROLE_LABEL[active.role] ?? active.role} · {active.restricted ? "Blocked Attempt" : "Cleared Lookup"}
                   </span>
                   <h3 className="mt-2 text-[16px] font-bold tracking-[-0.015em]">
                     {active.responseTitle}

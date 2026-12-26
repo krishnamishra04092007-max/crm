@@ -73,9 +73,14 @@ cp .env.example .env.local
 Set:
 ```env
 VITE_DATA_MODE=api
-VITE_API_BASE_URL=http://localhost:8000/api
+VITE_API_BASE_URL=http://localhost:8001/api/philco
 ```
 Restart `npm run dev` (or rebuild `dist/`) after changing `.env.local`.
+
+To verify that mock credentials and `lawFirmDataset.json` are excluded from the API-mode production bundle:
+```bash
+npm run check:bundle
+```
 
 ### Step B — Backend REST contract
 `src/services/philcoApi.ts` expects these endpoints relative to `VITE_API_BASE_URL` (all requests send `credentials: 'include'`, and attach `Authorization: Bearer <token>` automatically if `/auth/login` returns a `token`):

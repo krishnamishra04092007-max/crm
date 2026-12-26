@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
   BookOpen,
@@ -17,18 +17,20 @@ import {
   Zap,
 } from "lucide-react";
 import {
-  LAW_FIRM_DATASET,
+  USD_TO_INR,
   formatMoneyAmount,
   type BillingCurrency,
   type TaskItem,
   type TaskStatus,
   type UserRole,
-} from "@/data/philcoKnowledge";
+} from "@/data/philcoTypes";
+import type { PhilcoWorkspaceData } from "@/services";
 
 export interface DashboardTaskView {
   id: string;
   team: TaskItem["team"];
-  matter: string;
+  matter?: string;
+  matterId?: string | null;
   title: string;
   practice: TaskItem["practice"];
   status: TaskStatus;
@@ -45,25 +47,66 @@ interface ViewCommonProps {
   currency?: BillingCurrency;
   toast: (msg: string) => void;
   onAskPhilco?: (prompt: string) => void;
+  workspace?: PhilcoWorkspaceData | null;
+  workspaceLoading?: boolean;
+  workspaceError?: string | null;
+  onRetryWorkspace?: () => void;
 }
 
-export function downloadLawFirmDataset(toast: (msg: string) => void, role: UserRole) {
+export function downloadLawFirmDataset(
+  toast: (msg: string) => void,
+  role: UserRole,
+  workspace?: PhilcoWorkspaceData | null
+) {
   if (role !== "manager") {
     toast("Access restricted: only Managers can export firm data.");
     return;
   }
-  const blob = new Blob([JSON.stringify(LAW_FIRM_DATASET, null, 2)], {
+  const blob = new Blob([JSON.stringify(workspace ?? {}, null, 2)], {
     type: "application/json",
   });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "lawFirmDataset.json";
+  a.download = "philcoWorkspace.json";
   document.body.appendChild(a);
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
-  toast("Downloaded lawFirmDataset.json");
+  toast("Downloaded philcoWorkspace.json");
+}
+
+function WorkspaceStateBox({
+  loading,
+  error,
+  onRetry,
+  label,
+}: {
+  loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
+  label: string;
+}) {
+  if (loading) {
+    return (
+      <div className="cb-pane p-8 text-center text-[13.5px] cb-muted">
+        Loading {label}...
+      </div>
+    );
+  }
+  if (error) {
+    return (
+      <div role="alert" className="cb-pane flex flex-col items-center gap-3 p-8 text-center">
+        <p className="text-[13.5px] font-medium text-[var(--cb-down)]">{error}</p>
+        {onRetry && (
+          <button type="button" onClick={onRetry} className="cb-btn cb-btn-sm">
+            Retry
+          </button>
+        )}
+      </div>
+    );
+  }
+  return null;
 }
 
 function AccessNotice({
@@ -95,7 +138,16 @@ function AccessNotice({
 /* =========================================================================
    1. Matters View (Manager)
    ========================================================================= */
-export function MattersView({ role, currency = "INR", toast, onAskPhilco }: ViewCommonProps) {
+export function MattersView({
+  role,
+  currency = "INR",
+  toast,
+  onAskPhilco,
+  workspace,
+  workspaceLoading,
+  workspaceError,
+  onRetryWorkspace,
+}: ViewCommonProps) {
   const [query, setQuery] = useState("");
   const [practice, setPractice] = useState("all");
 
@@ -103,10 +155,29 @@ export function MattersView({ role, currency = "INR", toast, onAskPhilco }: View
     return <AccessNotice role={role} required="client matter budgets and WIP financials" />;
   }
 
-  const matters = LAW_FIRM_DATASET.matters;
-  const practices = ["all", "Corporate, M&A & PE", "Litigation", "Regulatory", "Intellectual Property"];
+  if (!workspace && (workspaceLoading || workspaceError)) {
+    return (
+      <WorkspaceStateBox
+        loading={workspaceLoading}
+        error={workspaceError}
+        onRetry={onRetryWorkspace}
+        label="matters"
+      />
+    );
+  }
+
+  const practiceAreas = workspace?.practice_areas ?? [];
+  const practiceNameMap = new Map(practiceAreas.map((pa) => [pa.id, pa.name]));
+  const matters = (workspace?.matters ?? []).map((m) => ({
+    ...m,
+    practiceName: m.practice ?? practiceNameMap.get(m.practiceAreaId ?? "") ?? m.practiceAreaId ?? "Practice",
+  }));
+  const practices = [
+    "all",
+    ...Array.from(new Set(matters.map((m) => m.practiceName))).filter(Boolean),
+  ];
   const filtered = matters.filter((m) => {
-    const matchPractice = practice === "all" || m.practice === practice;
+    const matchPractice = practice === "all" || m.practiceName === practice;
     const q = query.trim().toLowerCase();
     const matchQ =
       !q ||
@@ -117,16 +188,21 @@ export function MattersView({ role, currency = "INR", toast, onAskPhilco }: View
     return matchPractice && matchQ;
   });
 
-  const totalWip = matters.reduce((s, m) => s + m.wipUsd, 0);
-  const totalCap = matters.reduce((s, m) => s + m.budgetCapUsd, 0);
+  const totalWip = matters.reduce((s, m) => s + (m.wipUsd ?? 0), 0);
+  const totalCap = matters.reduce((s, m) => s + (m.budgetCapUsd ?? 0), 0);
+  const totalMattersCount = workspace?.metadata?.totals?.matters ?? matters.length;
 
   return (
     <div className="grid gap-4 pb-4">
       <div className="grid grid-cols-2 gap-3.5 xl:grid-cols-4">
         <div className="cb-pane p-4">
           <p className="cb-muted text-[12px] font-semibold">Active Matters</p>
-          <p className="mt-1 text-[24px] font-bold tracking-[-0.02em]">{matters.length}</p>
-          <p className="cb-faint mt-1 text-[12px]">Across 4 India practice groups</p>
+          <p className="mt-1 text-[24px] font-bold tracking-[-0.02em]">{totalMattersCount.toLocaleString()}</p>
+          <p className="cb-faint mt-1 text-[12px]">
+            {totalMattersCount > matters.length
+              ? `Showing ${matters.length} of ${totalMattersCount.toLocaleString()} matters`
+              : `Across ${practiceAreas.length || 4} India practice groups`}
+          </p>
         </div>
         <div className="cb-pane p-4">
           <p className="cb-muted text-[12px] font-semibold">Recorded WIP</p>
@@ -141,7 +217,7 @@ export function MattersView({ role, currency = "INR", toast, onAskPhilco }: View
         <div className="cb-pane p-4">
           <p className="cb-muted text-[12px] font-semibold">WIP vs. Cap Ratio</p>
           <p className="mt-1 text-[24px] font-bold tracking-[-0.02em]">
-            {Math.round((totalWip / totalCap) * 100)}%
+            {totalCap > 0 ? `${Math.round((totalWip / totalCap) * 100)}%` : "0%"}
           </p>
           <p className="cb-faint mt-1 text-[12px]">Within engagement thresholds</p>
         </div>
@@ -173,17 +249,22 @@ export function MattersView({ role, currency = "INR", toast, onAskPhilco }: View
           </div>
           <button
             type="button"
-            onClick={() => downloadLawFirmDataset(toast, role)}
+            onClick={() => downloadLawFirmDataset(toast, role, workspace)}
             className="cb-btn cb-btn-sm ml-auto"
           >
             <Download size={14} aria-hidden="true" />
-            Dataset JSON
+            Workspace JSON
           </button>
         </div>
 
+        {filtered.length === 0 ? (
+          <div className="cb-muted py-10 text-center text-[13px]">
+            No matters match the current filter.
+          </div>
+        ) : (
         <div className="grid gap-3 md:grid-cols-2">
           {filtered.map((m) => {
-            const pct = Math.min(100, Math.round((m.wipUsd / m.budgetCapUsd) * 100));
+            const pct = m.budgetCapUsd > 0 ? Math.min(100, Math.round((m.wipUsd / m.budgetCapUsd) * 100)) : 0;
             return (
               <article
                 key={m.id}
@@ -194,7 +275,7 @@ export function MattersView({ role, currency = "INR", toast, onAskPhilco }: View
                     <div className="flex items-center gap-2 text-[11.5px] font-semibold uppercase tracking-[0.04em] cb-faint">
                       <span>{m.id}</span>
                       <span>·</span>
-                      <span>{m.practice}</span>
+                      <span>{m.practiceName}</span>
                       <span>·</span>
                       <span>{m.office}</span>
                     </div>
@@ -239,6 +320,7 @@ export function MattersView({ role, currency = "INR", toast, onAskPhilco }: View
             );
           })}
         </div>
+        )}
       </section>
     </div>
   );
@@ -247,15 +329,36 @@ export function MattersView({ role, currency = "INR", toast, onAskPhilco }: View
 /* =========================================================================
    2. Clients View (Manager full / HR conflict directory)
    ========================================================================= */
-export function ClientsView({ role, currency = "INR", toast }: ViewCommonProps) {
+export function ClientsView({
+  role,
+  currency = "INR",
+  toast,
+  workspace,
+  workspaceLoading,
+  workspaceError,
+  onRetryWorkspace,
+}: ViewCommonProps) {
   const [query, setQuery] = useState("");
 
   if (role === "intern") {
     return <AccessNotice role={role} required="client roster and conflict directory" />;
   }
 
+  if (!workspace && (workspaceLoading || workspaceError)) {
+    return (
+      <WorkspaceStateBox
+        loading={workspaceLoading}
+        error={workspaceError}
+        onRetry={onRetryWorkspace}
+        label="clients"
+      />
+    );
+  }
+
   const isManager = role === "manager";
-  const clients = LAW_FIRM_DATASET.clients.filter((c) => {
+  const allClients = workspace?.clients ?? [];
+  const totalClientsCount = workspace?.metadata?.totals?.clients ?? allClients.length;
+  const clients = allClients.filter((c) => {
     const q = query.trim().toLowerCase();
     return (
       !q ||
@@ -266,16 +369,20 @@ export function ClientsView({ role, currency = "INR", toast }: ViewCommonProps) 
     );
   });
 
-  const totalRetainers = LAW_FIRM_DATASET.clients.reduce((s, c) => s + c.retainerUsd, 0);
-  const totalYtd = LAW_FIRM_DATASET.clients.reduce((s, c) => s + c.billedYtdUsd, 0);
+  const totalRetainers = allClients.reduce((s, c) => s + (c.retainerUsd ?? 0), 0);
+  const totalYtd = allClients.reduce((s, c) => s + (c.billedYtdUsd ?? 0), 0);
 
   return (
     <div className="grid gap-4 pb-4">
       <div className="grid grid-cols-2 gap-3.5 xl:grid-cols-4">
         <div className="cb-pane p-4">
           <p className="cb-muted text-[12px] font-semibold">Client Accounts</p>
-          <p className="mt-1 text-[24px] font-bold tracking-[-0.02em]">{LAW_FIRM_DATASET.clients.length}</p>
-          <p className="cb-faint mt-1 text-[12px]">Indian corporate & litigation</p>
+          <p className="mt-1 text-[24px] font-bold tracking-[-0.02em]">{totalClientsCount.toLocaleString()}</p>
+          <p className="cb-faint mt-1 text-[12px]">
+            {totalClientsCount > allClients.length
+              ? `Showing ${allClients.length} of ${totalClientsCount.toLocaleString()} clients`
+              : "Indian corporate & litigation"}
+          </p>
         </div>
         <div className="cb-pane p-4">
           <p className="cb-muted text-[12px] font-semibold">Active Retainers</p>
@@ -298,7 +405,7 @@ export function ClientsView({ role, currency = "INR", toast }: ViewCommonProps) 
         <div className="cb-pane p-4">
           <p className="cb-muted text-[12px] font-semibold">Conflict Entities Indexed</p>
           <p className="mt-1 text-[24px] font-bold tracking-[-0.02em]">
-            {LAW_FIRM_DATASET.clients.length * 4}
+            {(totalClientsCount * 4).toLocaleString()}
           </p>
           <p className="cb-faint mt-1 text-[12px]">Cleared for HR & onboarding checks</p>
         </div>
@@ -336,7 +443,7 @@ export function ClientsView({ role, currency = "INR", toast }: ViewCommonProps) 
                 <th className="py-2.5 pr-3">Client & Industry</th>
                 <th className="py-2.5 pr-3">Lead Partner</th>
                 <th className="py-2.5 pr-3">Office</th>
-                <th className="py-2.5 pr-3">Open Matters</th>
+                <th className="py-2.5 pr-3">Status</th>
                 <th className="py-2.5 pr-3">Retainer</th>
                 <th className="py-2.5 text-right">Billed YTD</th>
               </tr>
@@ -351,12 +458,12 @@ export function ClientsView({ role, currency = "INR", toast }: ViewCommonProps) 
                   </td>
                   <td className="py-3 pr-3">{c.leadPartner}</td>
                   <td className="py-3 pr-3">{c.office}</td>
-                  <td className="py-3 pr-3">{c.openMatters}</td>
+                  <td className="py-3 pr-3">{c.status}</td>
                   <td className="py-3 pr-3 font-medium">
-                    {isManager ? formatMoneyAmount(c.retainerUsd, currency) : <span className="cb-faint">Masked (HR)</span>}
+                    {isManager && c.retainerUsd !== undefined ? formatMoneyAmount(c.retainerUsd, currency) : <span className="cb-faint">Masked (HR)</span>}
                   </td>
                   <td className="py-3 text-right font-semibold">
-                    {isManager ? formatMoneyAmount(c.billedYtdUsd, currency) : <span className="cb-faint">Masked (HR)</span>}
+                    {isManager && c.billedYtdUsd !== undefined ? formatMoneyAmount(c.billedYtdUsd, currency) : <span className="cb-faint">Masked (HR)</span>}
                   </td>
                 </tr>
               ))}
@@ -488,19 +595,42 @@ export function ReviewNotesView({ role, toast }: ViewCommonProps) {
 /* =========================================================================
    4. Messages View (3-pane interactive role-scoped inbox)
    ========================================================================= */
-export function MessagesView({ role, toast, onAskPhilco }: ViewCommonProps) {
-  const initialThreads = useMemo(
-    () => LAW_FIRM_DATASET.messages.filter((m) => m.scope.includes(role)),
-    [role]
-  );
+export function MessagesView({
+  role,
+  toast,
+  onAskPhilco,
+  workspace,
+  workspaceLoading,
+  workspaceError,
+  onRetryWorkspace,
+}: ViewCommonProps) {
+  const initialThreads = useMemo(() => workspace?.messages ?? [], [workspace?.messages]);
 
   const [threads, setThreads] = useState(initialThreads);
+  useEffect(() => {
+    setThreads(initialThreads);
+    setSelectedId((prev) =>
+      initialThreads.some((t) => t.id === prev) ? prev : initialThreads[0]?.id ?? ""
+    );
+  }, [initialThreads]);
+
   const [selectedId, setSelectedId] = useState<string>(initialThreads[0]?.id ?? "");
   const [filter, setFilter] = useState<"all" | "unread">("all");
   const [reply, setReply] = useState("");
 
-  // Keep visible list synced if role changes
-  const activeThreads = threads.filter((t) => t.scope.includes(role));
+  if (!workspace && (workspaceLoading || workspaceError)) {
+    return (
+      <WorkspaceStateBox
+        loading={workspaceLoading}
+        error={workspaceError}
+        onRetry={onRetryWorkspace}
+        label="messages"
+      />
+    );
+  }
+
+  // Server/adapter already scopes messages by role
+  const activeThreads = threads;
   const visibleThreads = filter === "unread" ? activeThreads.filter((t) => t.unread) : activeThreads;
   const active = activeThreads.find((t) => t.id === selectedId) ?? activeThreads[0] ?? null;
 
@@ -516,6 +646,7 @@ export function MessagesView({ role, toast, onAskPhilco }: ViewCommonProps) {
               ...t,
               unread: false,
               agoMinutes: 0,
+              sentAt: undefined,
               thread: [
                 ...t.thread,
                 { from: senderName, text: reply.trim(), time: "Just now" },
@@ -528,10 +659,20 @@ export function MessagesView({ role, toast, onAskPhilco }: ViewCommonProps) {
     toast(`Reply sent in ${active.channel}`);
   };
 
-  const formatAgo = (mins: number) => {
-    if (mins <= 0) return "now";
-    if (mins < 60) return `${mins}m`;
-    return `${Math.round(mins / 60)}h`;
+  const formatAgo = (mins?: number, sentAt?: string) => {
+    if (mins !== undefined) {
+      if (mins <= 0) return "now";
+      if (mins < 60) return `${mins}m`;
+      return `${Math.round(mins / 60)}h`;
+    }
+    if (sentAt) {
+      const d = new Date(sentAt);
+      if (!Number.isNaN(d.getTime())) {
+        return d.toLocaleDateString("en-IN", { month: "short", day: "numeric" });
+      }
+      return sentAt.slice(0, 10);
+    }
+    return "recent";
   };
 
   const ROLE_TITLE: Record<string, string> = {
@@ -596,7 +737,7 @@ export function MessagesView({ role, toast, onAskPhilco }: ViewCommonProps) {
                   <span className="min-w-0 flex-1 truncate">{t.sender}</span>
                   <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] opacity-75">
                     {t.unread && <span className="h-1.5 w-1.5 rounded-full bg-current" />}
-                    {formatAgo(t.agoMinutes)}
+                    {formatAgo(t.agoMinutes, t.sentAt)}
                   </span>
                 </div>
                 <p className="mt-1 w-full truncate text-[13px] font-semibold">{t.subject}</p>
@@ -706,7 +847,7 @@ export function MessagesView({ role, toast, onAskPhilco }: ViewCommonProps) {
             <div className="border-t border-[var(--cb-line)] pt-3 text-[12.5px]">
               <p className="cb-faint text-[11px] font-semibold uppercase tracking-[0.04em]">Role Visibility</p>
               <p className="mt-1 font-medium">
-                {active.scope.map((s) => ROLE_TITLE[s] ?? s).join(" · ")}
+                {(active.scope ?? [role]).map((s) => ROLE_TITLE[s] ?? s).join(" · ")}
               </p>
             </div>
             <div className="border-t border-[var(--cb-line)] pt-3 text-[12.5px]">
@@ -798,66 +939,96 @@ export function BriefingsView({ role, toast }: ViewCommonProps) {
 /* =========================================================================
    6. Utilization & Legal Benchmarks View (Clio Legal Trends Dataset)
    ========================================================================= */
-export function UtilizationView({ role, currency = "INR", toast }: ViewCommonProps) {
+export function UtilizationView({
+  role,
+  currency = "INR",
+  toast,
+  workspace,
+  workspaceLoading,
+  workspaceError,
+  onRetryWorkspace,
+}: ViewCommonProps) {
   if (role !== "manager") {
     return <AccessNotice role={role} required="firm-wide utilization, realization, and billing rates" />;
   }
 
-  const b = LAW_FIRM_DATASET.metadata.benchmarks;
+  if (!workspace && (workspaceLoading || workspaceError)) {
+    return (
+      <WorkspaceStateBox
+        loading={workspaceLoading}
+        error={workspaceError}
+        onRetry={onRetryWorkspace}
+        label="utilization and billing rates"
+      />
+    );
+  }
+
+  const b = workspace?.metadata?.benchmarks;
+  const practiceAreas = workspace?.practice_areas ?? [];
+  const practiceNameMap = new Map(practiceAreas.map((pa) => [pa.id, pa.name]));
+  const billingRates = workspace?.billing_rates ?? [];
+  const asOf = workspace?.metadata?.asOf ?? "2025-12-31";
 
   return (
     <div className="grid gap-4 pb-4">
-      <div className="grid grid-cols-2 gap-3.5 xl:grid-cols-4">
-        <div className="cb-pane p-4">
-          <p className="cb-muted text-[12px] font-semibold">Firm Utilization Rate</p>
-          <p className="mt-1 text-[24px] font-bold tracking-[-0.02em]">
-            {Math.round(b.firmUtilizationRate * 100)}%
-          </p>
-          <p className="cb-faint mt-1 text-[12px]">
-            ~{b.dailyBillableHoursAvg}h/day · vs {Math.round(b.industryUtilizationRate * 100)}% Clio baseline
-          </p>
+      {b ? (
+        <div className="grid grid-cols-2 gap-3.5 xl:grid-cols-4">
+          <div className="cb-pane p-4">
+            <p className="cb-muted text-[12px] font-semibold">Firm Utilization Rate</p>
+            <p className="mt-1 text-[24px] font-bold tracking-[-0.02em]">
+              {Math.round(b.firmUtilizationRate * 100)}%
+            </p>
+            <p className="cb-faint mt-1 text-[12px]">
+              ~{b.dailyBillableHoursAvg}h/day · vs {Math.round(b.industryUtilizationRate * 100)}% Clio baseline
+            </p>
+          </div>
+          <div className="cb-pane p-4">
+            <p className="cb-muted text-[12px] font-semibold">Realization Rate</p>
+            <p className="mt-1 text-[24px] font-bold tracking-[-0.02em]">
+              {Math.round(b.realizationRate * 100)}%
+            </p>
+            <p className="cb-faint mt-1 text-[12px]">Billed vs recorded time</p>
+          </div>
+          <div className="cb-pane p-4">
+            <p className="cb-muted text-[12px] font-semibold">Collection Rate</p>
+            <p className="mt-1 text-[24px] font-bold tracking-[-0.02em]">
+              {Math.round(b.collectionRate * 100)}%
+            </p>
+            <p className="cb-faint mt-1 text-[12px]">Collected vs invoiced</p>
+          </div>
+          <div className="cb-pane p-4">
+            <p className="cb-muted text-[12px] font-semibold">Effective Capture Rate</p>
+            <p className="mt-1 text-[24px] font-bold tracking-[-0.02em]">
+              {(b.effectiveCaptureRate * 100).toFixed(1)}%
+            </p>
+            <p className="cb-faint mt-1 text-[12px]">Avg lockup: {b.avgLockupDays} days</p>
+          </div>
         </div>
-        <div className="cb-pane p-4">
-          <p className="cb-muted text-[12px] font-semibold">Realization Rate</p>
-          <p className="mt-1 text-[24px] font-bold tracking-[-0.02em]">
-            {Math.round(b.realizationRate * 100)}%
-          </p>
-          <p className="cb-faint mt-1 text-[12px]">Billed vs recorded time</p>
+      ) : (
+        <div className="cb-pane flex items-center justify-between px-4 py-3 text-[12.5px] cb-muted">
+          <span>Practice area capacity &amp; standard billing rate card</span>
+          <span className="cb-faint">Data as of {asOf}</span>
         </div>
-        <div className="cb-pane p-4">
-          <p className="cb-muted text-[12px] font-semibold">Collection Rate</p>
-          <p className="mt-1 text-[24px] font-bold tracking-[-0.02em]">
-            {Math.round(b.collectionRate * 100)}%
-          </p>
-          <p className="cb-faint mt-1 text-[12px]">Collected vs invoiced</p>
-        </div>
-        <div className="cb-pane p-4">
-          <p className="cb-muted text-[12px] font-semibold">Effective Capture Rate</p>
-          <p className="mt-1 text-[24px] font-bold tracking-[-0.02em]">
-            {(b.effectiveCaptureRate * 100).toFixed(1)}%
-          </p>
-          <p className="cb-faint mt-1 text-[12px]">Avg lockup: {b.avgLockupDays} days</p>
-        </div>
-      </div>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="cb-pane p-5">
           <div className="mb-4 flex items-center justify-between gap-2">
             <div>
               <h2 className="text-[16px] font-bold tracking-[-0.015em]">Practice Area Capacity</h2>
-              <p className="cb-faint text-[12.5px]">Monthly target billable hours & headcount allocation</p>
+              <p className="cb-faint text-[12.5px]">Monthly target billable hours &amp; headcount allocation</p>
             </div>
             <button
               type="button"
-              onClick={() => downloadLawFirmDataset(toast, role)}
+              onClick={() => downloadLawFirmDataset(toast, role, workspace)}
               className="cb-btn cb-btn-sm"
             >
               <Download size={13} aria-hidden="true" />
-              Export Dataset
+              Export JSON
             </button>
           </div>
           <div className="grid gap-3">
-            {LAW_FIRM_DATASET.practice_areas.map((pa) => (
+            {practiceAreas.map((pa) => (
               <div
                 key={pa.id}
                 className="rounded-[14px] bg-[var(--cb-glass-2)] p-3.5 shadow-[inset_0_0_0_1px_var(--cb-line)]"
@@ -868,7 +1039,7 @@ export function UtilizationView({ role, currency = "INR", toast }: ViewCommonPro
                     {pa.monthlyTargetHours.toLocaleString()} hrs/mo
                   </span>
                 </div>
-                <p className="cb-faint mt-1 text-[12.5px]">{pa.description}</p>
+                {pa.description && <p className="cb-faint mt-1 text-[12.5px]">{pa.description}</p>}
                 <div className="mt-2.5 flex items-center justify-between text-[11.5px] cb-muted">
                   <span>{pa.headcount} professionals</span>
                   <span>{pa.billingModel}</span>
@@ -881,7 +1052,7 @@ export function UtilizationView({ role, currency = "INR", toast }: ViewCommonPro
         <section className="cb-pane p-5">
           <h2 className="text-[16px] font-bold tracking-[-0.015em]">Standard Billing Rate Card</h2>
           <p className="cb-faint mb-4 text-[12.5px]">
-            2026 hourly fee schedule across India practice groups ({currency}/hr)
+            Hourly fee schedule across practice groups ({currency}/hr)
           </p>
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-[13px]">
@@ -894,18 +1065,23 @@ export function UtilizationView({ role, currency = "INR", toast }: ViewCommonPro
                 </tr>
               </thead>
               <tbody>
-                {LAW_FIRM_DATASET.billing_rates.map((r) => (
-                  <tr key={r.id} className="cb-row border-b border-[var(--cb-line)] last:border-b-0">
-                    <td className="py-2.5 pr-3 font-semibold">{r.roleTitle}</td>
-                    <td className="py-2.5 pr-3 cb-muted">{r.practice}</td>
-                    <td className="py-2.5 pr-3">{r.seniority}</td>
-                    <td className="py-2.5 text-right font-semibold">
-                      {currency === "INR"
-                        ? `₹${r.hourlyRateInr.toLocaleString("en-IN")}/hr`
-                        : `$${r.hourlyRateUsd.toLocaleString("en-US")}/hr`}
-                    </td>
-                  </tr>
-                ))}
+                {billingRates.map((r) => {
+                  const practiceLabel =
+                    r.practice ?? practiceNameMap.get(r.practiceAreaId ?? "") ?? r.practiceAreaId ?? "—";
+                  const inr = r.hourlyRateInr ?? Math.round(r.hourlyRateUsd * USD_TO_INR);
+                  return (
+                    <tr key={r.id} className="cb-row border-b border-[var(--cb-line)] last:border-b-0">
+                      <td className="py-2.5 pr-3 font-semibold">{r.roleTitle}</td>
+                      <td className="py-2.5 pr-3 cb-muted">{practiceLabel}</td>
+                      <td className="py-2.5 pr-3">{r.seniority}</td>
+                      <td className="py-2.5 text-right font-semibold">
+                        {currency === "INR"
+                          ? `₹${inr.toLocaleString("en-IN")}/hr`
+                          : `$${r.hourlyRateUsd.toLocaleString("en-US")}/hr`}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -1127,7 +1303,7 @@ export function DocketsView({
                   >
                     {t.title}
                   </button>
-                  <p className="cb-muted mt-1 text-[12px]">{t.matter}</p>
+                  <p className="cb-muted mt-1 text-[12px]">{t.matter ?? t.matterId ?? t.team}</p>
                   <div className="mt-3 flex items-center justify-between border-t border-[var(--cb-line)] pt-2.5 text-[11.5px]">
                     <span className="cb-faint">{t.due}</span>
                     <div className="flex items-center gap-2">
@@ -1170,13 +1346,31 @@ export function DocketsView({
 /* =========================================================================
    10. Handbook View (Live Search + Practice Articles + FAQ + Dataset Export)
    ========================================================================= */
-export function HandbookView({ role, toast, onAskPhilco }: ViewCommonProps) {
+export function HandbookView({
+  role,
+  toast,
+  onAskPhilco,
+  workspace,
+  workspaceLoading,
+  workspaceError,
+  onRetryWorkspace,
+}: ViewCommonProps) {
   const [query, setQuery] = useState("");
   const [openArticleId, setOpenArticleId] = useState<string>("HB-01");
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
 
-  const articles = LAW_FIRM_DATASET.handbook.filter((a) => {
-    if (!a.scope.includes(role)) return false;
+  if (!workspace && (workspaceLoading || workspaceError)) {
+    return (
+      <WorkspaceStateBox
+        loading={workspaceLoading}
+        error={workspaceError}
+        onRetry={onRetryWorkspace}
+        label="handbook"
+      />
+    );
+  }
+
+  const articles = (workspace?.handbook ?? []).filter((a) => {
     const q = query.trim().toLowerCase();
     return (
       !q ||
@@ -1187,10 +1381,12 @@ export function HandbookView({ role, toast, onAskPhilco }: ViewCommonProps) {
     );
   });
 
-  const faqs = LAW_FIRM_DATASET.faqs.filter((f) => {
+  const faqs = (workspace?.faqs ?? []).filter((f) => {
     const q = query.trim().toLowerCase();
     return !q || f.q.toLowerCase().includes(q) || f.a.toLowerCase().includes(q);
   });
+
+  const sources = workspace?.metadata?.sources ?? [];
 
   return (
     <div className="grid gap-4 pb-4">
@@ -1209,11 +1405,11 @@ export function HandbookView({ role, toast, onAskPhilco }: ViewCommonProps) {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => downloadLawFirmDataset(toast, role)}
+              onClick={() => downloadLawFirmDataset(toast, role, workspace)}
               className="cb-btn cb-btn-ink cb-btn-sm"
             >
               <Download size={14} aria-hidden="true" />
-              Download lawFirmDataset.json
+              Download Workspace JSON
             </button>
           </div>
         )}
@@ -1223,6 +1419,7 @@ export function HandbookView({ role, toast, onAskPhilco }: ViewCommonProps) {
         <section className="grid h-fit gap-3">
           {articles.map((a) => {
             const open = openArticleId === a.id;
+            const readTimeLabel = typeof a.readTime === "number" ? `${a.readTime} min read` : a.readTime;
             return (
               <article key={a.id} className="cb-pane p-4 sm:p-5">
                 <button
@@ -1235,7 +1432,7 @@ export function HandbookView({ role, toast, onAskPhilco }: ViewCommonProps) {
                       <BookOpen size={13} aria-hidden="true" />
                       <span>{a.category}</span>
                       <span>·</span>
-                      <span>{a.readTime}</span>
+                      <span>{readTimeLabel}</span>
                     </div>
                     <h2 className="mt-1 text-[16px] font-bold tracking-[-0.015em]">{a.title}</h2>
                     <p className="cb-muted mt-1 text-[13.5px]">{a.summary}</p>
@@ -1310,14 +1507,16 @@ export function HandbookView({ role, toast, onAskPhilco }: ViewCommonProps) {
             })}
           </div>
 
-          <div className="mt-2 rounded-[14px] bg-[var(--cb-well)] p-3.5 text-[12.5px]">
-            <p className="font-semibold">Benchmark Sources</p>
-            <ul className="cb-muted mt-1 list-disc space-y-1 pl-4">
-              {LAW_FIRM_DATASET.metadata.sources.map((src) => (
-                <li key={src}>{src}</li>
-              ))}
-            </ul>
-          </div>
+          {sources.length > 0 && (
+            <div className="mt-2 rounded-[14px] bg-[var(--cb-well)] p-3.5 text-[12.5px]">
+              <p className="font-semibold">Benchmark Sources</p>
+              <ul className="cb-muted mt-1 list-disc space-y-1 pl-4">
+                {sources.map((src) => (
+                  <li key={src}>{src}</li>
+                ))}
+              </ul>
+            </div>
+          )}
         </section>
       </div>
     </div>

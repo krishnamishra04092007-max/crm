@@ -91,19 +91,22 @@ import {
    ========================================================================= */
 
 import {
-  AUTH_ACCOUNTS,
   AUTH_SYNC_EVENT,
-  TASK_TABLE,
   formatMoneyAmount,
-  getAllAccounts,
   getVisibleTasks,
+  type AuthAccount,
   type BillingCurrency,
   type PracticeChannel,
   type TaskItem,
   type TaskStatus,
   type UserRole,
-} from "@/data/philcoKnowledge";
-import { philcoApi } from "@/services";
+} from "@/data/philcoTypes";
+import {
+  IS_API_MODE,
+  philcoApi,
+  type BillingSummaryMonth,
+  type PhilcoWorkspaceData,
+} from "@/services";
 
 export type CorbelPalette = "mono" | "pastel" | "ocean" | "sage";
 export type CorbelTheme = "light" | "dark";
@@ -135,6 +138,8 @@ export interface CorbelDashboardProps {
   advanceTaskRequest?: { id: string; tick: number } | null;
   /** Notifies parent whenever the live task list changes so Philco Copilot stays synced. */
   onTasksChange?: (tasks: TaskItem[]) => void;
+  /** Notifies parent when the signed-in account is updated (e.g. after password change). */
+  onAccountUpdate?: (account: AuthAccount) => void;
   className?: string;
 }
 
@@ -255,15 +260,15 @@ interface TaskRecord extends TaskItem {
   history: TaskEvent[];
 }
 function seedTaskRecord(t: TaskItem): TaskRecord {
-  const reach = FLOW.indexOf(t.status);
+  const reach = Math.max(0, FLOW.indexOf(t.status));
+  const placed = t.placedMinutesAgo ?? 60;
   const history: TaskEvent[] = FLOW.slice(0, reach + 1).map((s, i) => ({
     status: s,
-    ago: Math.max(2, t.placedMinutesAgo - i * (t.placedMinutesAgo / (reach + 1.4))),
+    ago: Math.max(2, placed - i * (placed / (reach + 1.4))),
     by: i === 0 ? "Practice Intake" : i === 1 ? t.owner : t.reviewer,
   }));
   return { ...t, history };
 }
-const SEED_TASKS: TaskRecord[] = TASK_TABLE.map(seedTaskRecord);
 const isOpenTask = (t: TaskRecord) => t.status === "assigned" || t.status === "in_progress" || t.status === "in_review";
 
 interface Member { initials: string; name: string; hue: number }
@@ -868,10 +873,32 @@ function Gauge({ score, scoreD }: { score: number; scoreD: number }) {
   );
 }
 
-function RevenueChart({ scope, currency }: { scope: Scope; currency: BillingCurrency }) {
+function RevenueChart({
+  scope,
+  currency,
+  billingMonths = [],
+  billingLoading = false,
+  billingError = null,
+}: {
+  scope: Scope;
+  currency: BillingCurrency;
+  billingMonths?: BillingSummaryMonth[];
+  billingLoading?: boolean;
+  billingError?: string | null;
+}) {
   const [year, setYear] = useState<"cur" | "prev">("cur");
-  const [pinned, setPinned] = useState(MONTH);
-  const [shown, setShown] = useState(MONTH);
+  const useLiveBilling = IS_API_MODE && billingMonths.length > 0;
+  const liveSlice = useLiveBilling ? billingMonths.slice(-12) : [];
+  const defaultIdx = useLiveBilling ? Math.max(0, liveSlice.length - 1) : MONTH;
+  const [pinned, setPinned] = useState(defaultIdx);
+  const [shown, setShown] = useState(defaultIdx);
+  useEffect(() => {
+    if (useLiveBilling) {
+      const idx = Math.max(0, liveSlice.length - 1);
+      setPinned(idx);
+      setShown(idx);
+    }
+  }, [useLiveBilling, liveSlice.length]);
   const [capKey, setCapKey] = useState(0);
   const [entered, setEntered] = useState(false);
   const [plotRef, plot] = useSize<HTMLDivElement>();
@@ -879,26 +906,58 @@ function RevenueChart({ scope, currency }: { scope: Scope; currency: BillingCurr
   const btns = useRef<(HTMLButtonElement | null)[]>([]);
   const reduce = useReducedMotion();
   useEffect(() => { const t = window.setTimeout(() => setEntered(true), reduce ? 0 : 1500); return () => window.clearTimeout(t); }, [reduce]);
-  const data = revenue(scope, year), prev = revenue(scope, "prev"), cur = revenue(scope, "cur");
-  const max = axisMax(scope);
-  const isFc = (i: number) => year === "cur" && i > MONTH;
+
+  if (IS_API_MODE && billingLoading && billingMonths.length === 0) {
+    return (
+      <div className="grid h-[290px] place-items-center text-[13px] cb-muted">
+        Loading monthly billing summary...
+      </div>
+    );
+  }
+  if (IS_API_MODE && billingError && billingMonths.length === 0) {
+    return (
+      <div role="alert" className="grid h-[290px] place-items-center text-[13px] text-[var(--cb-down)]">
+        {billingError}
+      </div>
+    );
+  }
+
+  const labels = useLiveBilling
+    ? liveSlice.map((m) => {
+        const [y, mo] = m.month.split("-");
+        const mi = Number(mo) - 1;
+        return MONTHS[mi] ? `${MONTHS[mi]} '${y.slice(2)}` : m.month;
+      })
+    : MONTHS;
+  const data = useLiveBilling
+    ? liveSlice.map((m) => m.billed_usd / 1000)
+    : revenue(scope, year);
+  const prev = revenue(scope, "prev");
+  const cur = revenue(scope, "cur");
+  const max = useLiveBilling
+    ? Math.max(10, Math.ceil(Math.max(...data, 1) * 1.15 / 10) * 10)
+    : axisMax(scope);
+  const isFc = (i: number) => !useLiveBilling && year === "cur" && i > MONTH;
   const done = data.filter((_, i) => !isFc(i));
-  const avg = done.reduce((a, b) => a + b, 0) / done.length;
+  const avg = done.reduce((a, b) => a + b, 0) / Math.max(1, done.length);
   const total = done.reduce((a, b) => a + b, 0) * 1000;
   const yr = year === "cur" ? YEAR : YEAR - 1;
-  const v = data[shown] ?? 0;
-  const yoy = year === "cur" ? ((cur[shown] ?? 0) - (prev[shown] ?? 1)) / (prev[shown] ?? 1) : null;
+  const safeShown = Math.min(shown, Math.max(0, data.length - 1));
+  const v = data[safeShown] ?? 0;
+  const liveItem = useLiveBilling ? liveSlice[safeShown] : undefined;
+  const yoy = !useLiveBilling && year === "cur" ? ((cur[safeShown] ?? 0) - (prev[safeShown] ?? 1)) / (prev[safeShown] ?? 1) : null;
   const H = plot.h || 238;
   const barTop = (H * fillY(v, max)) / 100;
   const tipY = Math.max(-10, barTop - 96 - 14);
+  const colCount = Math.max(1, data.length);
   const nearest = (x: number) => {
     const box = colsRef.current?.getBoundingClientRect();
-    if (!box || !box.width) return shown;
-    return Math.max(0, Math.min(11, Math.floor(((x - box.left) / box.width) * 12)));
+    if (!box || !box.width) return safeShown;
+    return Math.max(0, Math.min(colCount - 1, Math.floor(((x - box.left) / box.width) * colCount)));
   };
   const onKey = (i: number) => (e: ReactKeyboardEvent<HTMLButtonElement>) => {
-    const n = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? 11 : -1;
-    if (n < 0 || n > 11) return;
+    const n = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? colCount - 1 : -1;
+    if (n < 0 || n >= colCount) return;
     e.preventDefault();
     setPinned(n); setShown(n);
     btns.current[n]?.focus();
@@ -910,11 +969,24 @@ function RevenueChart({ scope, currency }: { scope: Scope; currency: BillingCurr
   return (
     <>
       <header className="mb-3.5 flex min-h-8 flex-wrap items-center gap-x-2.5 gap-y-1">
-        <h2 className="flex items-center gap-1.5 text-[15px] font-semibold">Realized fees <InfoDot text={`Monthly realized legal fees. November and December ${YEAR} are the forecast.`} /></h2>
-        <span className="cb-faint text-[12.5px] max-sm:order-3 max-sm:w-full">{fmtMoney(total, currency)} {year === "cur" ? "so far this year" : `in ${YEAR - 1}`}</span>
-        <div className="ml-auto">
-          <Segmented small label="Year" items={[{ id: "prev", label: String(YEAR - 1) }, { id: "cur", label: String(YEAR) }]} value={year} onChange={(y) => setYear(y as "cur" | "prev")} />
-        </div>
+        <h2 className="flex items-center gap-1.5 text-[15px] font-semibold">
+          {useLiveBilling ? "Monthly billed & collected" : "Realized fees"}
+          <InfoDot
+            text={
+              useLiveBilling
+                ? "Monthly billed, paid, and outstanding invoice totals from GET /billing/summary."
+                : `Monthly realized legal fees. November and December ${YEAR} are the forecast.`
+            }
+          />
+        </h2>
+        <span className="cb-faint text-[12.5px] max-sm:order-3 max-sm:w-full">
+          {fmtMoney(total, currency)} {useLiveBilling ? `across ${colCount} months` : year === "cur" ? "so far this year" : `in ${YEAR - 1}`}
+        </span>
+        {!useLiveBilling && (
+          <div className="ml-auto">
+            <Segmented small label="Year" items={[{ id: "prev", label: String(YEAR - 1) }, { id: "cur", label: String(YEAR) }]} value={year} onChange={(y) => setYear(y as "cur" | "prev")} />
+          </div>
+        )}
       </header>
       <div className="relative pb-7">
         <div ref={plotRef} className="relative h-[238px] max-sm:h-[210px]">
@@ -941,22 +1013,23 @@ function RevenueChart({ scope, currency }: { scope: Scope; currency: BillingCurr
             ref={colsRef}
             role="group"
             aria-label={`Monthly revenue, ${yr}. Use the arrow keys to read each month.`}
-            className={`absolute inset-y-0 right-0 grid grid-cols-12 ${yLeft}`}
-            onPointerMove={(e) => { if (e.pointerType === "mouse") { const i = nearest(e.clientX); if (i !== shown) setShown(i); } }}
+            className={`absolute inset-y-0 right-0 grid ${yLeft}`}
+            style={{ gridTemplateColumns: `repeat(${colCount}, minmax(0, 1fr))` }}
+            onPointerMove={(e) => { if (e.pointerType === "mouse") { const i = nearest(e.clientX); if (i !== safeShown) setShown(i); } }}
             onPointerLeave={(e) => { if (e.pointerType === "mouse") setShown(pinned); }}
             onClick={(e) => { const i = nearest(e.clientX); setPinned(i); setShown(i); setCapKey((k) => k + 1); }}
           >
             <motion.div
               className="pointer-events-none absolute inset-y-0 left-0 z-[1] flex justify-center"
-              style={{ width: "calc(100% / 12)" }}
+              style={{ width: `calc(100% / ${colCount})` }}
               initial={{ x: "0%", opacity: 0 }}
-              animate={{ x: `${shown * 100}%`, opacity: 1 }}
+              animate={{ x: `${safeShown * 100}%`, opacity: 1 }}
               transition={{ x: glide, opacity: { duration: 0.3, delay: entered ? 0 : 1.4 } }}
               aria-hidden="true"
             >
               <span className="relative h-full w-[min(30px,66%)] overflow-hidden rounded-full">
                 <motion.span
-                  className={`cb-lens absolute inset-0 rounded-full ${isFc(shown) ? "is-fc" : ""}`}
+                  className={`cb-lens absolute inset-0 rounded-full ${isFc(safeShown) ? "is-fc" : ""}`}
                   initial={{ y: "100%" }}
                   animate={{ y: `${fillY(v, max)}%` }}
                   transition={entered ? { duration: 0.6, ease: EXPO } : { duration: 0.8, ease: EXPO, delay: 1.5 }}
@@ -965,13 +1038,13 @@ function RevenueChart({ scope, currency }: { scope: Scope; currency: BillingCurr
                 </motion.span>
               </span>
             </motion.div>
-            {MONTHS.map((m, i) => (
+            {labels.map((m, i) => (
               <button
                 key={m}
                 ref={(el) => { btns.current[i] = el; }}
                 type="button"
                 tabIndex={i === pinned ? 0 : -1}
-                aria-label={`${m} ${yr}: ${fmtMoneyK((data[i] ?? 0) * 1000, currency)}${isFc(i) ? " forecast" : ""}`}
+                aria-label={`${m}: ${fmtMoneyK((data[i] ?? 0) * 1000, currency)}${isFc(i) ? " forecast" : ""}`}
                 onFocus={() => setShown(i)}
                 onBlur={() => setShown(pinned)}
                 onKeyDown={onKey(i)}
@@ -986,7 +1059,7 @@ function RevenueChart({ scope, currency }: { scope: Scope; currency: BillingCurr
                   />
                 </span>
                 <motion.span
-                  className={`absolute -bottom-[25px] text-[11px] transition-colors ${i === shown ? "font-semibold" : "cb-faint"}`}
+                  className={`absolute -bottom-[25px] whitespace-nowrap text-[11px] transition-colors ${i === safeShown ? "font-semibold" : "cb-faint"}`}
                   initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.5, delay: 0.5 + i * 0.03 }}
@@ -997,35 +1070,43 @@ function RevenueChart({ scope, currency }: { scope: Scope; currency: BillingCurr
             ))}
             <motion.div
               className="pointer-events-none absolute left-0 top-0 z-[3]"
-              style={{ width: "calc(100% / 12)" }}
+              style={{ width: `calc(100% / ${colCount})` }}
               initial={{ x: "0%", y: tipY, opacity: 0, scale: 0.9 }}
-              animate={{ x: `${shown * 100}%`, y: tipY, opacity: 1, scale: 1 }}
+              animate={{ x: `${safeShown * 100}%`, y: tipY, opacity: 1, scale: 1 }}
               transition={{ x: glide, y: glide, opacity: { duration: 0.4, delay: entered ? 0 : 1.95 }, scale: { duration: 0.5, ease: BACK, delay: entered ? 0 : 1.95 } }}
               aria-hidden="true"
             >
               <motion.div
-                className="cb-tip absolute left-1/2 top-0 min-w-[164px] rounded-xl px-3 py-2.5 text-xs"
+                className="cb-tip absolute left-1/2 top-0 min-w-[176px] rounded-xl px-3 py-2.5 text-xs"
                 initial={false}
-                animate={{ x: `-${10 + (shown / 11) * 80}%` }}
+                animate={{ x: `-${10 + (safeShown / Math.max(1, colCount - 1)) * 80}%` }}
                 transition={glide}
               >
                 <p className="mb-[7px] flex items-center justify-between gap-2 font-semibold">
-                  <span>{MONTHS[shown]} {yr}</span>
-                  {isFc(shown) && <em className="rounded-[5px] bg-[rgba(142,195,234,.25)] px-1.5 py-px text-[11px] not-italic">Forecast</em>}
+                  <span>{liveItem ? liveItem.month : `${labels[safeShown]} ${yr}`}</span>
+                  {isFc(safeShown) && <em className="rounded-[5px] bg-[rgba(142,195,234,.25)] px-1.5 py-px text-[11px] not-italic">Forecast</em>}
                 </p>
-                <dl className="m-0 grid gap-1">
-                  <div className="flex justify-between gap-[18px]"><dt className="opacity-70">Fees</dt><dd className="m-0 font-semibold"><Count value={v * 1000} format={(n) => fmtMoney(n, currency)} duration={0.6} /></dd></div>
-                  <div className="flex justify-between gap-[18px]"><dt className="opacity-70">Matters</dt><dd className="m-0 font-semibold"><Count value={(v * 1000) / MATTER_AVG[scope]} format={num} duration={0.6} /></dd></div>
-                  <div className="flex justify-between gap-[18px]">
-                    <dt className="opacity-70">vs last year</dt>
-                    <dd className={`m-0 font-semibold ${yoy === null ? "" : yoy >= 0 ? "is-up" : "is-down"}`}>{yoy === null ? "—" : `${yoy >= 0 ? "+" : "−"}${Math.abs(yoy * 100).toFixed(1)}%`}</dd>
-                  </div>
-                </dl>
+                {liveItem ? (
+                  <dl className="m-0 grid gap-1">
+                    <div className="flex justify-between gap-[18px]"><dt className="opacity-70">Billed</dt><dd className="m-0 font-semibold">{fmtMoney(liveItem.billed_usd, currency)}</dd></div>
+                    <div className="flex justify-between gap-[18px]"><dt className="opacity-70">Paid</dt><dd className="m-0 font-semibold is-up">{fmtMoney(liveItem.paid_usd, currency)}</dd></div>
+                    <div className="flex justify-between gap-[18px]"><dt className="opacity-70">Outstanding</dt><dd className="m-0 font-semibold is-down">{fmtMoney(liveItem.outstanding_usd, currency)}</dd></div>
+                  </dl>
+                ) : (
+                  <dl className="m-0 grid gap-1">
+                    <div className="flex justify-between gap-[18px]"><dt className="opacity-70">Fees</dt><dd className="m-0 font-semibold"><Count value={v * 1000} format={(n) => fmtMoney(n, currency)} duration={0.6} /></dd></div>
+                    <div className="flex justify-between gap-[18px]"><dt className="opacity-70">Matters</dt><dd className="m-0 font-semibold"><Count value={(v * 1000) / MATTER_AVG[scope]} format={num} duration={0.6} /></dd></div>
+                    <div className="flex justify-between gap-[18px]">
+                      <dt className="opacity-70">vs last year</dt>
+                      <dd className={`m-0 font-semibold ${yoy === null ? "" : yoy >= 0 ? "is-up" : "is-down"}`}>{yoy === null ? "—" : `${yoy >= 0 ? "+" : "−"}${Math.abs(yoy * 100).toFixed(1)}%`}</dd>
+                    </div>
+                  </dl>
+                )}
               </motion.div>
             </motion.div>
           </div>
         </div>
-        <p className="sr-only" aria-live="polite">{MONTHS[shown]} {yr}: {fmtMoney(v * 1000, currency)} revenue{isFc(shown) ? " (forecast)" : ""}.</p>
+        <p className="sr-only" aria-live="polite">{labels[safeShown]}: {fmtMoney(v * 1000, currency)} revenue{isFc(safeShown) ? " (forecast)" : ""}.</p>
       </div>
     </>
   );
@@ -1168,31 +1249,77 @@ function Donut({ scope }: { scope: Scope }) {
   );
 }
 
-function DashboardView({ storeName, role, currency, onGo, onAskPhilco, toast }: { storeName: string; role: UserRole; currency: BillingCurrency; onGo: (v: View) => void; onAskPhilco?: (prompt: string) => void; toast: (t: string) => void }) {
+function DashboardView({
+  storeName,
+  role,
+  currency,
+  onGo,
+  onAskPhilco,
+  toast,
+  tasksCount,
+  workspace,
+  billingMonths = [],
+  billingLoading = false,
+  billingError = null,
+}: {
+  storeName: string;
+  role: UserRole;
+  currency: BillingCurrency;
+  onGo: (v: View) => void;
+  onAskPhilco?: (prompt: string) => void;
+  toast: (t: string) => void;
+  tasksCount: number;
+  workspace?: PhilcoWorkspaceData | null;
+  billingMonths?: BillingSummaryMonth[];
+  billingLoading?: boolean;
+  billingError?: string | null;
+}) {
   const [scope, setScope] = useState<Scope>("all");
   const [exported, setExported] = useState(false);
   const k = KPI[scope];
   const r = revenue(scope, "cur");
   const rev = (r[MONTH] ?? 0) * 1000, prevRev = (r[MONTH - 1] ?? 1) * 1000;
   const last3 = [r[MONTH - 2] ?? 0, r[MONTH - 1] ?? 0, r[MONTH] ?? 0];
-  const visibleTasks = useMemo(() => getVisibleTasks(role), [role]);
+  const asOf = workspace?.metadata?.asOf ?? "2025-12-31";
+  const useLiveBilling = IS_API_MODE && billingMonths.length > 0;
+  const totalBilled = billingMonths.reduce((s, m) => s + m.billed_usd, 0);
+  const totalPaid = billingMonths.reduce((s, m) => s + m.paid_usd, 0);
+  const totalOutstanding = billingMonths.reduce((s, m) => s + m.outstanding_usd, 0);
+  const totalBilledHours = billingMonths.reduce((s, m) => s + m.billed_hours, 0);
+  const paidRate = totalBilled > 0 ? totalPaid / totalBilled : 0;
   const doExport = () => {
     const label = { all: "all-practice", online: "litigation", store: "corporate" }[scope];
-    const rows: (string | number)[][] = [
-      [storeName, `Practice export (${label})`], [],
-      ["Key figure", "Value"], ["Billable WIP", fmtMoney(k.active, currency)], ["Realized fees", fmtMoney(rev, currency)], ["Billable hours", k.units], ["Filing SLA rate", pct(k.conv, 1)], ["Practice score", k.score], [],
-      ["Month", `Fees ${YEAR} (${currency})`], ...MONTHS.map((m, i) => [m + (i > MONTH ? " (forecast)" : ""), fmtMoney((r[i] ?? 0) * 1000, currency)]),
-    ];
+    const rows: (string | number)[][] = useLiveBilling
+      ? [
+          [storeName, `Billing summary (Data as of ${asOf})`], [],
+          ["Key figure", "Value"],
+          ["Total Billed", fmtMoney(totalBilled, currency)],
+          ["Collected (Paid)", fmtMoney(totalPaid, currency)],
+          ["Outstanding", fmtMoney(totalOutstanding, currency)],
+          ["Billed Hours", Math.round(totalBilledHours)], [],
+          ["Month", `Billed (${currency})`, `Paid (${currency})`, `Outstanding (${currency})`],
+          ...billingMonths.map((m) => [
+            m.month,
+            fmtMoney(m.billed_usd, currency),
+            fmtMoney(m.paid_usd, currency),
+            fmtMoney(m.outstanding_usd, currency),
+          ]),
+        ]
+      : [
+          [storeName, `Practice export (${label})`], [],
+          ["Key figure", "Value"], ["Billable WIP", fmtMoney(k.active, currency)], ["Realized fees", fmtMoney(rev, currency)], ["Billable hours", k.units], ["Filing SLA rate", pct(k.conv, 1)], ["Practice score", k.score], [],
+          ["Month", `Fees ${YEAR} (${currency})`], ...MONTHS.map((m, i) => [m + (i > MONTH ? " (forecast)" : ""), fmtMoney((r[i] ?? 0) * 1000, currency)]),
+        ];
     const csv = rows.map((row) => row.map((c) => (/[",\n]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : String(c))).join(",")).join("\n");
     try {
       const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
       const a = document.createElement("a");
-      a.href = url; a.download = `philco-${label}-${YEAR}.csv`; a.click();
+      a.href = url; a.download = `philco-${label}-${asOf}.csv`; a.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch { /* a sandboxed preview may block downloads: the toast still confirms */ }
     setExported(true);
     window.setTimeout(() => setExported(false), 1600);
-    toast(`Exported philco-${label}-${YEAR}.csv`);
+    toast(`Exported philco-${label}-${asOf}.csv`);
   };
   return (
     <div className="flex flex-col gap-4">
@@ -1200,9 +1327,9 @@ function DashboardView({ storeName, role, currency, onGo, onAskPhilco, toast }: 
         <div className="max-sm:flex-1 max-sm:[&>div]:w-full">
           <Segmented tabs label="Practice group" items={SCOPES} value={scope} onChange={setScope} />
         </div>
-        <p className="cb-faint flex items-center gap-1.5 text-[12.5px] max-md:hidden"><Clock size={15} aria-hidden="true" />October {YEAR}, month to date</p>
+        <p className="cb-faint flex items-center gap-1.5 text-[12.5px] max-md:hidden"><Clock size={15} aria-hidden="true" />Data as of {asOf}</p>
         <div className="flex gap-2 max-sm:w-full">
-          <button type="button" className="cb-btn max-sm:flex-1" onClick={() => onGo("orders")}><Kanban size={16} aria-hidden="true" />Task table ({visibleTasks.length})</button>
+          <button type="button" className="cb-btn max-sm:flex-1" onClick={() => onGo("orders")}><Kanban size={16} aria-hidden="true" />Task table ({tasksCount})</button>
           <button type="button" className="cb-btn cb-btn-ink max-sm:flex-1" onClick={doExport}>
             <motion.span key={String(exported)} initial={{ scale: 0.72 }} animate={{ scale: 1 }} transition={{ duration: 0.55, ease: BACK }} className="inline-flex">
               {exported ? <Check size={16} aria-hidden="true" /> : <Download size={16} aria-hidden="true" />}
@@ -1216,7 +1343,7 @@ function DashboardView({ storeName, role, currency, onGo, onAskPhilco, toast }: 
         <div className="cb-pane flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-[13px]">
           <div>
             <b className="font-semibold">Task Team 1 Clearance</b>
-            <span className="cb-muted ml-2">Your task queue is scoped to Task Team 1 (T-101 to T-106). Open any task or ask Philco for full instructions.</span>
+            <span className="cb-muted ml-2">Your task queue is scoped to Task Team 1. Open any task or ask Philco for full instructions.</span>
           </div>
           {onAskPhilco && (
             <button type="button" className="cb-btn cb-btn-ink cb-btn-sm" onClick={() => onAskPhilco("Show my Task Team 1 tasks and next steps")}>
@@ -1229,16 +1356,57 @@ function DashboardView({ storeName, role, currency, onGo, onAskPhilco, toast }: 
       <div className="@container" role="tabpanel" aria-label={SCOPES.find((s) => s.id === scope)?.label}>
         <div className="grid grid-cols-12 gap-4 max-sm:gap-3">
           <section aria-label="Key figures" className="col-span-12 grid grid-cols-2 gap-4 max-sm:gap-2.5 @[1060px]:grid-cols-4">
-            <KpiTile i={0} tone="sky" label="Billable WIP" tip="Work in progress logged across active matters pending billing." value={k.active} format={(n) => fmtMoneyK(n, currency)} delta={k.activeD} more="See task table" onMore={() => onGo("orders")}>
-              <MiniBars values={last3} delay={0.45} />
+            <KpiTile
+              i={0}
+              tone="sky"
+              label={useLiveBilling ? "Total billed" : "Billable WIP"}
+              tip={useLiveBilling ? "Total invoiced fees across all billing months." : "Work in progress logged across active matters pending billing."}
+              value={useLiveBilling ? totalBilled : k.active}
+              format={(n) => fmtMoneyK(n, currency)}
+              delta={useLiveBilling ? 0 : k.activeD}
+              more="See task table"
+              onMore={() => onGo("orders")}
+            >
+              <MiniBars values={useLiveBilling ? billingMonths.slice(-3).map((m) => m.billed_usd / 1000) : last3} delay={0.45} />
             </KpiTile>
-            <KpiTile i={1} tone="mint" label="Realized fees" tip="Collected legal fees this month across selected practice groups." value={rev} format={(n) => fmtMoneyK(n, currency)} delta={(rev - prevRev) / prevRev} more="See task table" onMore={() => onGo("orders")}>
+            <KpiTile
+              i={1}
+              tone="mint"
+              label={useLiveBilling ? "Collected (paid)" : "Realized fees"}
+              tip={useLiveBilling ? "Total paid invoice amounts across all billing months." : "Collected legal fees this month across selected practice groups."}
+              value={useLiveBilling ? totalPaid : rev}
+              format={(n) => fmtMoneyK(n, currency)}
+              delta={useLiveBilling ? paidRate - 1 : (rev - prevRev) / prevRev}
+              more="See task table"
+              onMore={() => onGo("orders")}
+            >
               <Spark scope={scope} delay={0.45} />
             </KpiTile>
-            <KpiTile i={2} tone="lemon" label="Billable hours" tip="Logged billable and research hours against monthly firm target." value={k.units} format={num} delta={k.unitsD} more="See dockets" onMore={() => onGo("workspace")}>
-              <MiniRing share={Math.min(1, k.units / UNIT_TARGET[scope])} delay={0.45} />
+            <KpiTile
+              i={2}
+              tone="lemon"
+              label={useLiveBilling ? "Billed hours" : "Billable hours"}
+              tip="Logged billable hours across invoiced matters."
+              value={useLiveBilling ? totalBilledHours : k.units}
+              format={num}
+              delta={useLiveBilling ? 0 : k.unitsD}
+              more="See dockets"
+              onMore={() => onGo("workspace")}
+            >
+              <MiniRing share={useLiveBilling ? Math.min(1, paidRate) : Math.min(1, k.units / UNIT_TARGET[scope])} delay={0.45} />
             </KpiTile>
-            <KpiTile i={3} tone="coral" label="Filing SLA rate" tip="Share of court and regulatory deadlines met ahead of cutoff." value={k.conv} format={(n) => pct(n, 1)} delta={k.convD} points more="See task table" onMore={() => onGo("orders")}>
+            <KpiTile
+              i={3}
+              tone="coral"
+              label={useLiveBilling ? "Outstanding" : "Filing SLA rate"}
+              tip={useLiveBilling ? "Pending and overdue invoice balance." : "Share of court and regulatory deadlines met ahead of cutoff."}
+              value={useLiveBilling ? totalOutstanding : k.conv}
+              format={(n) => (useLiveBilling ? fmtMoneyK(n, currency) : pct(n, 1))}
+              delta={useLiveBilling ? 0 : k.convD}
+              points={!useLiveBilling}
+              more="See task table"
+              onMore={() => onGo("orders")}
+            >
               <Equaliser values={EQ[scope]} delay={0.45} />
             </KpiTile>
           </section>
@@ -1260,7 +1428,13 @@ function DashboardView({ storeName, role, currency, onGo, onAskPhilco, toast }: 
           </Land>
 
           <Land i={2} className="cb-pane col-span-12 p-5 max-sm:p-4 @[1100px]:col-span-8" label="Realized fees">
-            <RevenueChart scope={scope} currency={currency} />
+            <RevenueChart
+              scope={scope}
+              currency={currency}
+              billingMonths={billingMonths}
+              billingLoading={billingLoading}
+              billingError={billingError}
+            />
           </Land>
 
           <Land i={3} className="cb-pane col-span-12 p-5 max-sm:p-4 @[1100px]:col-span-7" label="Research & review hours">
@@ -1298,12 +1472,34 @@ function StatusDot({ s }: { s: TaskStatus }) {
   );
 }
 
-function OrdersView({ orders, role, onOpen }: { orders: TaskRecord[]; role: UserRole; onOpen: (id: string) => void }) {
+function OrdersView({
+  orders,
+  role,
+  onOpen,
+  tasksLoading = false,
+  tasksError = null,
+  tasksTotal = orders.length,
+  loadingMoreTasks = false,
+  onLoadMore,
+  onRetryTasks,
+}: {
+  orders: TaskRecord[];
+  role: UserRole;
+  onOpen: (id: string) => void;
+  tasksLoading?: boolean;
+  tasksError?: string | null;
+  tasksTotal?: number;
+  loadingMoreTasks?: boolean;
+  onLoadMore?: () => void;
+  onRetryTasks?: () => void;
+}) {
   const [tab, setTab] = useState<TaskTab>("all");
   const [ch, setCh] = useState<"all" | PracticeChannel>("all");
   const [q, setQ] = useState("");
-  const allowedIds = useMemo(() => new Set(getVisibleTasks(role).map((t) => t.id)), [role]);
-  const scoped = useMemo(() => orders.filter((o) => allowedIds.has(o.id)), [orders, allowedIds]);
+  const scoped = useMemo(
+    () => (IS_API_MODE ? orders : getVisibleTasks(role, orders) as TaskRecord[]),
+    [orders, role]
+  );
   const counts = useMemo(() => {
     const c: Partial<Record<TaskTab, number>> = { all: scoped.length };
     FLOW.forEach((s) => { c[s] = scoped.filter((o) => o.status === s).length; });
@@ -1311,7 +1507,7 @@ function OrdersView({ orders, role, onOpen }: { orders: TaskRecord[]; role: User
   }, [scoped]);
   const shown = scoped.filter((o) =>
     (tab === "all" || o.status === tab) && (ch === "all" || o.practice === ch) &&
-    (!q.trim() || `${o.id} ${o.title} ${o.matter} ${o.office} ${o.team}`.toLowerCase().includes(q.trim().toLowerCase())));
+    (!q.trim() || `${o.id} ${o.title} ${o.matter ?? o.matterId ?? ""} ${o.office} ${o.team}`.toLowerCase().includes(q.trim().toLowerCase())));
   const open = scoped.filter(isOpenTask);
   const totalHours = scoped.reduce((s, o) => s + o.hoursLogged, 0);
   const completedCount = scoped.filter((o) => o.status === "approved" || o.status === "filed").length;
@@ -1397,8 +1593,8 @@ function OrdersView({ orders, role, onOpen }: { orders: TaskRecord[]; role: User
                   <td className="h-[52px] whitespace-nowrap py-1.5 pl-4 pr-2.5 font-semibold tracking-[.01em]">{o.id}</td>
                   <td className="max-w-[235px] px-2.5 py-2 @[980px]:max-w-[320px]">
                     <span className="flex min-w-0 items-center gap-2.5 leading-[1.3]">
-                      <Avatar m={{ initials: initialsOf(o.title), name: o.title, hue: o.hue }} size={28} />
-                      <span className="min-w-0"><b className="block truncate font-semibold">{o.title}</b><small className="cb-faint block truncate text-xs"><span className="@[880px]:hidden">{PRACTICE_LABEL[o.practice]} · </span>{o.matter} · {o.office}</small></span>
+                      <Avatar m={{ initials: initialsOf(o.title), name: o.title, hue: o.hue ?? 206 }} size={28} />
+                      <span className="min-w-0"><b className="block truncate font-semibold">{o.title}</b><small className="cb-faint block truncate text-xs"><span className="@[880px]:hidden">{PRACTICE_LABEL[o.practice]} · </span>{o.matter ?? o.matterId ?? o.team} · {o.office}</small></span>
                     </span>
                   </td>
                   <td className="cb-muted hidden whitespace-nowrap px-3 py-1.5 @[980px]:table-cell">{o.team}</td>
@@ -1412,13 +1608,39 @@ function OrdersView({ orders, role, onOpen }: { orders: TaskRecord[]; role: User
               ))}
             </tbody>
           </table>
-          {!shown.length && (
+          {tasksLoading && !orders.length ? (
+            <div className="cb-muted grid place-items-center gap-1.5 px-4 py-14 text-center">
+              <span>Loading tasks...</span>
+            </div>
+          ) : tasksError && !orders.length ? (
+            <div role="alert" className="cb-muted grid place-items-center gap-2.5 px-4 py-14 text-center">
+              <span className="text-[var(--cb-down)]">{tasksError}</span>
+              {onRetryTasks && (
+                <button type="button" onClick={onRetryTasks} className="cb-btn cb-btn-sm">Retry</button>
+              )}
+            </div>
+          ) : !shown.length ? (
             <div className="cb-muted grid place-items-center gap-1.5 px-4 py-14 text-center">
               <b className="font-semibold text-[var(--cb-text)]">No tasks match</b>
               <span>Try another status or clear the search.</span>
             </div>
-          )}
+          ) : null}
         </div>
+        {orders.length < tasksTotal && onLoadMore && (
+          <div className="flex items-center justify-between border-t border-[var(--cb-line)] px-4 py-3 text-[12.5px]">
+            <span className="cb-faint">
+              Showing {orders.length.toLocaleString()} of {tasksTotal.toLocaleString()} tasks
+            </span>
+            <button
+              type="button"
+              disabled={loadingMoreTasks}
+              onClick={onLoadMore}
+              className="cb-btn cb-btn-sm"
+            >
+              {loadingMoreTasks ? "Loading..." : "Load more"}
+            </button>
+          </div>
+        )}
       </Land>
     </div>
   );
@@ -1506,7 +1728,7 @@ function OrderSheet({ order, onClose, onAdvance, onAskPhilco }: { order: TaskRec
           </div>
           <div className="cb-faint flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px]">
             <StatusDot s={o.status} /><span>Due {o.due}</span>
-            <span className="inline-flex items-center gap-1.5">{o.matter} · {PRACTICE_LABEL[o.practice]}</span>
+            <span className="inline-flex items-center gap-1.5">{o.matter ?? o.matterId ?? o.team} · {PRACTICE_LABEL[o.practice]}</span>
           </div>
           <ol className="relative m-0 grid list-none grid-cols-5 p-0" aria-label={`Workflow: ${STATUS_LABEL[o.status]}`}>
             <span className="cb-well absolute left-[10%] right-[10%] top-[13px] h-[3px] rounded-full" aria-hidden="true">
@@ -1679,10 +1901,11 @@ function Row({ title, desc, children, id }: { title: string; desc: string; child
 
 const INPUT = "cb-input";
 
-function SettingsView({ owner, ownerEmail, role, store, currency, onCurrency, onSave, toast }: {
+function SettingsView({ owner, ownerEmail, role, store, currency, onCurrency, onSave, onAccountUpdate, toast }: {
   owner: string; ownerEmail: string; role: UserRole; store: string;
   currency: BillingCurrency; onCurrency: (c: BillingCurrency) => void;
   onSave: (v: { name: string; store: string }) => void;
+  onAccountUpdate?: (account: AuthAccount) => void;
   toast: (t: string) => void;
 }) {
   const [tab, setTab] = useState<SetTab>("profile");
@@ -1727,42 +1950,61 @@ function SettingsView({ owner, ownerEmail, role, store, currency, onCurrency, on
   };
   const discard = () => { setDraft(saved); setErrs({}); toast("Changes discarded"); };
 
-  const buildMates = useCallback((): Mate[] => {
-    const accounts = getAllAccounts();
-    const seededEmails = new Set(AUTH_ACCOUNTS.map((a) => a.email.toLowerCase()));
-    const activeMates: Mate[] = accounts.map((a, idx) => ({
-      name: a.email.toLowerCase() === ownerEmail.toLowerCase() ? owner : a.displayName,
-      email: a.email,
-      role: a.title.split(" · ")[0] ?? ROLE_DISPLAY[a.role],
-      team: a.team,
-      hue: [206, 162, 12, 181, 330][idx % 5] ?? 206,
-      seeded: seededEmails.has(a.email.toLowerCase()),
-    }));
-    activeMates.sort((a, b) =>
-      a.email.toLowerCase() === ownerEmail.toLowerCase() ? -1 : b.email.toLowerCase() === ownerEmail.toLowerCase() ? 1 : 0
-    );
-    return activeMates;
-  }, [owner, ownerEmail]);
+  const [mates, setMates] = useState<Mate[]>([]);
+  const [matesLoading, setMatesLoading] = useState(false);
+  const [matesError, setMatesError] = useState<string | null>(null);
 
-  const [mates, setMates] = useState<Mate[]>(buildMates);
+  const loadMates = useCallback(async () => {
+    if (role !== "manager" && role !== "hr") {
+      setMates([]);
+      return;
+    }
+    setMatesLoading(true);
+    try {
+      const accounts = await philcoApi.listAccounts();
+      const activeMates: Mate[] = accounts.map((a, idx) => ({
+        name: a.email.toLowerCase() === ownerEmail.toLowerCase() ? owner : a.displayName,
+        email: a.email,
+        role: a.title.split(" · ")[0] ?? ROLE_DISPLAY[a.role],
+        team: a.team,
+        hue: [206, 162, 12, 181, 330][idx % 5] ?? 206,
+        seeded: !IS_API_MODE && ["manager@philco.co", "hr@philco.co", "intern@philco.co"].includes(a.email.toLowerCase()),
+      }));
+      activeMates.sort((a, b) =>
+        a.email.toLowerCase() === ownerEmail.toLowerCase() ? -1 : b.email.toLowerCase() === ownerEmail.toLowerCase() ? 1 : 0
+      );
+      setMates(activeMates);
+      setMatesError(null);
+    } catch (err) {
+      setMatesError(err instanceof Error ? err.message : "Could not load team accounts.");
+    } finally {
+      setMatesLoading(false);
+    }
+  }, [owner, ownerEmail, role]);
+
   useEffect(() => {
-    setMates(buildMates());
-    const sync = () => setMates(buildMates());
+    void loadMates();
+    const sync = () => { void loadMates(); };
     window.addEventListener(AUTH_SYNC_EVENT, sync);
     return () => window.removeEventListener(AUTH_SYNC_EVENT, sync);
-  }, [buildMates]);
+  }, [loadMates]);
 
   const [invite, setInvite] = useState({ email: "", displayName: "", role: "Intern", password: "" });
   const [invErr, setInvErr] = useState<string | null>(null);
   const SEATS = 20;
+  const canManageTeam = role === "hr" || (IS_API_MODE && role === "manager");
   const sendInvite = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (role !== "hr") {
-      setInvErr("Only HR Operations can create login IDs.");
+    if (!canManageTeam) {
+      setInvErr("Only HR Operations or Managers can create user logins.");
       return;
     }
     if (mates.length >= SEATS) {
       setInvErr(`Your plan has ${SEATS} seats`);
+      return;
+    }
+    if (IS_API_MODE && !invite.password.trim()) {
+      setInvErr("Enter a password for the new account.");
       return;
     }
     const roleMeta = ROLES.find((r) => r.value === invite.role) ?? ROLES[2];
@@ -1773,14 +2015,14 @@ function SettingsView({ owner, ownerEmail, role, store, currency, onCurrency, on
         roleLabel: roleMeta.value,
         displayName: invite.displayName,
         starterTeam: roleMeta.team,
-        password: invite.password.trim() || "12345678",
+        password: IS_API_MODE ? invite.password : (invite.password.trim() || "demo"),
       });
       if (res.error) {
         setInvErr(res.error);
         return;
       }
       setInvErr(null);
-      setMates(buildMates());
+      await loadMates();
       setInvite({ email: "", displayName: "", role: "Intern", password: "" });
       toast(`ID created for ${res.account?.email} (${roleMeta.value})`);
     } catch (err) {
@@ -1805,13 +2047,16 @@ function SettingsView({ owner, ownerEmail, role, store, currency, onCurrency, on
     }
     try {
       const res = await philcoApi.changePassword({
-        email: ownerEmail,
+        email: IS_API_MODE ? undefined : ownerEmail,
         currentPassword: pwForm.current,
         newPassword: pwForm.next,
       });
       if (res.error) {
         setPwErr(res.error);
         return;
+      }
+      if (res.account) {
+        onAccountUpdate?.(res.account);
       }
       setPwErr(null);
       setPwForm({ current: "", next: "", confirm: "" });
@@ -1981,7 +2226,7 @@ function SettingsView({ owner, ownerEmail, role, store, currency, onCurrency, on
               <div className="cb-well h-2 overflow-hidden rounded-full" role="img" aria-label={`${mates.length} of ${SEATS} seats used`}>
                 <motion.span className="block h-full origin-left rounded-full bg-[var(--cb-primary)]" initial={{ scaleX: 0 }} animate={{ scaleX: mates.length / SEATS }} transition={{ duration: 0.8, ease: CALM }} />
               </div>
-              {role === "hr" && (
+              {canManageTeam && (
                 <form onSubmit={sendInvite} noValidate className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)_minmax(0,220px)_minmax(0,0.85fr)_auto] sm:items-start">
                   <Field label="Work email" err={invErr}>
                     <input className={INPUT} type="email" placeholder="reva@philco.co" value={invite.email} aria-invalid={!!invErr} autoComplete="off" onChange={(e) => { setInvite((x) => ({ ...x, email: e.target.value })); if (invErr) setInvErr(null); }} />
@@ -1994,14 +2239,20 @@ function SettingsView({ owner, ownerEmail, role, store, currency, onCurrency, on
                     hint={`Scope: ${ROLES.find((r) => r.value === invite.role)?.team ?? "Task Team 1"}`}
                   >
                     <select className={INPUT} value={invite.role} onChange={(e) => setInvite((x) => ({ ...x, role: e.target.value }))}>
-                      {ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+                      {ROLES.filter((r) => role === "manager" || r.value === "Intern").map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
                     </select>
                   </Field>
-                  <Field label="Password" hint="Defaults to 12345678 if blank.">
-                    <input className={INPUT} type="password" placeholder="12345678" value={invite.password} autoComplete="new-password" onChange={(e) => setInvite((x) => ({ ...x, password: e.target.value }))} />
+                  <Field label="Password" hint={IS_API_MODE ? "Required (min 8 chars)." : "Enter initial password."}>
+                    <input className={INPUT} type="password" placeholder="••••••••" value={invite.password} autoComplete="new-password" onChange={(e) => setInvite((x) => ({ ...x, password: e.target.value }))} />
                   </Field>
                   <button type="submit" className="cb-btn cb-btn-ink lg:mt-[25px] justify-self-start"><Plus size={16} aria-hidden="true" />Create ID</button>
                 </form>
+              )}
+              {matesLoading && !mates.length && (
+                <p className="cb-muted py-4 text-[13px]">Loading team accounts...</p>
+              )}
+              {matesError && (
+                <p role="alert" className="text-[13px] text-[var(--cb-down)]">{matesError}</p>
               )}
               <ul className="m-0 grid list-none gap-0 p-0">
                 <AnimatePresence initial={false}>
@@ -2022,7 +2273,7 @@ function SettingsView({ owner, ownerEmail, role, store, currency, onCurrency, on
                           <b className="truncate font-semibold">{m.name}{you ? <span className="cb-well ml-2 rounded-full px-2 py-0.5 text-[11px]">You</span> : null}</b>
                           <small className="cb-faint truncate text-[12.5px]">{m.email}{m.team ? ` · ${m.team}` : ""}</small>
                         </span>
-                        {you || m.seeded || role !== "hr" ? (
+                        {you || m.seeded || !canManageTeam ? (
                           <span className="cb-muted text-[13px] font-semibold">{m.role}</span>
                         ) : (
                           <span className="flex items-center gap-2">
@@ -2033,7 +2284,7 @@ function SettingsView({ owner, ownerEmail, role, store, currency, onCurrency, on
                               onClick={async () => {
                                 try {
                                   await philcoApi.revokeUser(role, m.email);
-                                  setMates(buildMates());
+                                  await loadMates();
                                   toast(`${m.email} removed`);
                                 } catch (err) {
                                   toast(err instanceof Error ? err.message : `Could not remove ${m.email}`);
@@ -2282,6 +2533,7 @@ export default function CorbelDashboard({
   requestedOpenTask,
   advanceTaskRequest,
   onTasksChange,
+  onAccountUpdate,
   className = "",
 }: CorbelDashboardProps) {
   const reduce = useReducedMotion();
@@ -2319,7 +2571,98 @@ export default function CorbelDashboard({
   useEffect(() => {
     onViewChangeRef.current?.(view);
   }, [view]);
-  const [orders, setOrders] = useState<TaskRecord[]>(SEED_TASKS);
+  const [orders, setOrders] = useState<TaskRecord[]>([]);
+  const [tasksLoading, setTasksLoading] = useState<boolean>(true);
+  const [tasksError, setTasksError] = useState<string | null>(null);
+  const [tasksTotal, setTasksTotal] = useState<number>(0);
+  const [loadingMoreTasks, setLoadingMoreTasks] = useState<boolean>(false);
+
+  const [workspace, setWorkspace] = useState<PhilcoWorkspaceData | null>(null);
+  const [workspaceLoading, setWorkspaceLoading] = useState<boolean>(true);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+
+  const [billingMonths, setBillingMonths] = useState<BillingSummaryMonth[]>([]);
+  const [billingLoading, setBillingLoading] = useState<boolean>(false);
+  const [billingError, setBillingError] = useState<string | null>(null);
+
+  const loadTasks = useCallback(async () => {
+    setTasksLoading(true);
+    try {
+      const page = await philcoApi.listTasksPage(role, { limit: 50, offset: 0 });
+      setOrders(page.items.map(seedTaskRecord));
+      setTasksTotal(page.total);
+      setTasksError(null);
+    } catch (err) {
+      setTasksError(err instanceof Error ? err.message : "Could not load tasks.");
+    } finally {
+      setTasksLoading(false);
+    }
+  }, [role]);
+
+  const loadMoreTasks = useCallback(async () => {
+    if (loadingMoreTasks) return;
+    setLoadingMoreTasks(true);
+    try {
+      const page = await philcoApi.listTasksPage(role, { limit: 50, offset: orders.length });
+      setOrders((prev) => {
+        const seen = new Set(prev.map((t) => t.id));
+        const next = page.items.filter((t) => !seen.has(t.id)).map(seedTaskRecord);
+        return [...prev, ...next];
+      });
+      setTasksTotal(page.total);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Could not load more tasks.");
+    } finally {
+      setLoadingMoreTasks(false);
+    }
+  }, [loadingMoreTasks, orders.length, role]);
+
+  const loadWorkspace = useCallback(async () => {
+    setWorkspaceLoading(true);
+    try {
+      const data = await philcoApi.getWorkspaceData(role);
+      setWorkspace(data);
+      setWorkspaceError(null);
+    } catch (err) {
+      setWorkspaceError(err instanceof Error ? err.message : "Could not load workspace data.");
+    } finally {
+      setWorkspaceLoading(false);
+    }
+  }, [role]);
+
+  useEffect(() => {
+    void loadTasks();
+    void loadWorkspace();
+  }, [loadTasks, loadWorkspace]);
+
+  useEffect(() => {
+    if (!IS_API_MODE || role !== "manager") {
+      setBillingMonths([]);
+      setBillingLoading(false);
+      setBillingError(null);
+      return;
+    }
+    let active = true;
+    setBillingLoading(true);
+    void philcoApi
+      .getBillingSummary()
+      .then((res) => {
+        if (!active) return;
+        setBillingMonths(Array.isArray(res?.months) ? res.months : []);
+        setBillingError(null);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setBillingError(err instanceof Error ? err.message : "Could not load billing summary.");
+      })
+      .finally(() => {
+        if (active) setBillingLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [role]);
+
   const onTasksChangeRef = useRef(onTasksChange);
   onTasksChangeRef.current = onTasksChange;
   useEffect(() => {
@@ -2404,23 +2747,43 @@ export default function CorbelDashboard({
     }).catch(() => { /* the wipe is decoration */ });
   };
 
-  const advance = useCallback((id: string) => {
-    let label = "";
-    setOrders((os) => os.map((o) => {
-      if (o.id !== id) return o;
-      const next = FLOW[FLOW.indexOf(o.status) + 1];
-      if (!next) return o;
-      label = STATUS_LABEL[next].toLowerCase();
-      return { ...o, status: next, history: [...o.history, { status: next, ago: 0, by: ownerName }] };
-    }));
-    window.setTimeout(() => { if (label) toast(`Task ${id} marked as ${label}`); }, 0);
+  const ordersRef = useRef(orders);
+  ordersRef.current = orders;
+
+  const advance = useCallback(async (id: string) => {
+    const target = ordersRef.current.find((o) => o.id === id);
+    if (!target) {
+      toast(`Task ${id} not found.`);
+      return;
+    }
+    const next = FLOW[FLOW.indexOf(target.status) + 1];
+    if (!next) return;
+    try {
+      const updated = await philcoApi.updateTaskStatus(id, next);
+      const finalStatus = updated.status ?? next;
+      const label = STATUS_LABEL[finalStatus].toLowerCase();
+      setOrders((os) =>
+        os.map((o) =>
+          o.id === id
+            ? {
+                ...o,
+                status: finalStatus,
+                history: [...o.history, { status: finalStatus, ago: 0, by: ownerName }],
+              }
+            : o
+        )
+      );
+      toast(`Task ${id} marked as ${label}`);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : `Could not update task ${id}.`);
+    }
   }, [ownerName, toast]);
 
   const lastAdvanceRef = useRef<number | null>(null);
   useEffect(() => {
     if (advanceTaskRequest && advanceTaskRequest.tick !== lastAdvanceRef.current) {
       lastAdvanceRef.current = advanceTaskRequest.tick;
-      advance(advanceTaskRequest.id);
+      void advance(advanceTaskRequest.id);
     }
   }, [advanceTaskRequest, advance]);
 
@@ -2433,8 +2796,11 @@ export default function CorbelDashboard({
     return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("pointerdown", onDown); };
   }, [bell]);
 
-  const allowedTaskIds = useMemo(() => new Set(getVisibleTasks(role).map((t) => t.id)), [role]);
-  const openOrders = orders.filter((o) => allowedTaskIds.has(o.id) && isOpenTask(o)).length;
+  const scopedOrders = useMemo(
+    () => (IS_API_MODE ? orders : (getVisibleTasks(role, orders) as TaskRecord[])),
+    [orders, role]
+  );
+  const openOrders = scopedOrders.filter(isOpenTask).length;
   const visibleNotices = useMemo(() => NOTICES.filter((n) => n.scopes.includes(role)), [role]);
   const unreadN = visibleNotices.filter((n) => unread.has(n.id)).length;
 
@@ -2628,25 +2994,106 @@ export default function CorbelDashboard({
 
             <AnimatePresence mode="wait" initial={false}>
               <motion.div key={view} exit={{ opacity: 0, y: -8, transition: { duration: 0.2 } }}>
-                {view === "dashboard" && <DashboardView storeName={storeName} role={role} currency={currency} onGo={go} onAskPhilco={onAskPhilco} toast={toast} />}
-                {view === "orders" && <OrdersView orders={orders} role={role} onOpen={setOpenOrder} />}
-                {view === "products" && <MattersView role={role} currency={currency} toast={toast} onAskPhilco={onAskPhilco} />}
-                {view === "customers" && <ClientsView role={role} currency={currency} toast={toast} onAskPhilco={onAskPhilco} />}
+                {view === "dashboard" && (
+                  <DashboardView
+                    storeName={storeName}
+                    role={role}
+                    currency={currency}
+                    onGo={go}
+                    onAskPhilco={onAskPhilco}
+                    toast={toast}
+                    tasksCount={tasksTotal || scopedOrders.length}
+                    workspace={workspace}
+                    billingMonths={billingMonths}
+                    billingLoading={billingLoading}
+                    billingError={billingError}
+                  />
+                )}
+                {view === "orders" && (
+                  <OrdersView
+                    orders={orders}
+                    role={role}
+                    onOpen={setOpenOrder}
+                    tasksLoading={tasksLoading}
+                    tasksError={tasksError}
+                    tasksTotal={tasksTotal}
+                    loadingMoreTasks={loadingMoreTasks}
+                    onLoadMore={loadMoreTasks}
+                    onRetryTasks={loadTasks}
+                  />
+                )}
+                {view === "products" && (
+                  <MattersView
+                    role={role}
+                    currency={currency}
+                    toast={toast}
+                    onAskPhilco={onAskPhilco}
+                    workspace={workspace}
+                    workspaceLoading={workspaceLoading}
+                    workspaceError={workspaceError}
+                    onRetryWorkspace={loadWorkspace}
+                  />
+                )}
+                {view === "customers" && (
+                  <ClientsView
+                    role={role}
+                    currency={currency}
+                    toast={toast}
+                    onAskPhilco={onAskPhilco}
+                    workspace={workspace}
+                    workspaceLoading={workspaceLoading}
+                    workspaceError={workspaceError}
+                    onRetryWorkspace={loadWorkspace}
+                  />
+                )}
                 {view === "feedback" && <ReviewNotesView role={role} currency={currency} toast={toast} onAskPhilco={onAskPhilco} />}
-                {view === "messages" && <MessagesView role={role} currency={currency} toast={toast} onAskPhilco={onAskPhilco} />}
+                {view === "messages" && (
+                  <MessagesView
+                    role={role}
+                    currency={currency}
+                    toast={toast}
+                    onAskPhilco={onAskPhilco}
+                    workspace={workspace}
+                    workspaceLoading={workspaceLoading}
+                    workspaceError={workspaceError}
+                    onRetryWorkspace={loadWorkspace}
+                  />
+                )}
                 {view === "email" && <BriefingsView role={role} currency={currency} toast={toast} onAskPhilco={onAskPhilco} />}
-                {view === "analytics" && <UtilizationView role={role} currency={currency} toast={toast} onAskPhilco={onAskPhilco} />}
+                {view === "analytics" && (
+                  <UtilizationView
+                    role={role}
+                    currency={currency}
+                    toast={toast}
+                    onAskPhilco={onAskPhilco}
+                    workspace={workspace}
+                    workspaceLoading={workspaceLoading}
+                    workspaceError={workspaceError}
+                    onRetryWorkspace={loadWorkspace}
+                  />
+                )}
                 {view === "automations" && <WorkflowsView role={role} currency={currency} toast={toast} onAskPhilco={onAskPhilco} />}
                 {view === "integrations" && <IntegrationsView role={role} currency={currency} toast={toast} onAskPhilco={onAskPhilco} />}
                 {view === "workspace" && (
                   <DocketsView
-                    tasks={orders.filter((o) => allowedTaskIds.has(o.id))}
+                    tasks={scopedOrders}
                     onOpenTask={setOpenOrder}
                     onAdvanceTask={advance}
                     onAskPhilco={onAskPhilco}
                   />
                 )}
-                {view === "help" && <HandbookView role={role} currency={currency} toast={toast} onAskPhilco={onAskPhilco} />}
+                {view === "help" && (
+                  <HandbookView
+                    role={role}
+                    currency={currency}
+                    toast={toast}
+                    onAskPhilco={onAskPhilco}
+                    workspace={workspace}
+                    workspaceLoading={workspaceLoading}
+                    workspaceError={workspaceError}
+                    onRetryWorkspace={loadWorkspace}
+                  />
+                )}
                 {view === "philco-log" && <PhilcoActivityView role={role} toast={toast} onAskPhilco={onAskPhilco} />}
                 {view === "settings" && (
                   <SettingsView
@@ -2657,6 +3104,7 @@ export default function CorbelDashboard({
                     currency={currency}
                     onCurrency={setCurrency}
                     onSave={({ name, store }) => { setOwnerName(name); setStoreName(store); }}
+                    onAccountUpdate={onAccountUpdate}
                     toast={toast}
                   />
                 )}

@@ -3,28 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "node scripts/dev.mjs dev",
-    "dev:frontend": "next dev",
-    "dev:backend": "python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload",
-    "build": "next build",
-    "start": "node scripts/dev.mjs start",
-    "lint": "eslint"
-  },
-  "dependencies": {
-    "lucide-react": "^1.90.0",
-    "next": "16.5.1",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "recharts": "^3.11.3"
-  },
-  "devDependencies": {
-    "@tailwindcss/turbopack": "4.3.3",
-    "@types/node": "^20",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
-    "eslint": "^10",
-    "eslint-config-next": "16.5.1",
-    "tailwindcss": "4.3.3",
-    "typescript": "^5"
+    "dev": "node scripts/dev-philco.mjs",
+    "dev:api": "python -m uvicorn backend.philco_main:app --port 8001 --reload",
+    "dev:web": "npm --prefix philco-frontend run dev",
+    "build": "npm --prefix philco-frontend run build",
+    "smoke": "node scripts/smoke-philco.mjs"
   }
 }

@@ -1,27 +1,14 @@
 import {
   AUTH_SYNC_EVENT,
-  LAW_FIRM_DATASET,
   PHILCO_AUDIT_EVENT,
-  TASK_TABLE,
-  authenticateUser,
-  clearAuditLog as clearLocalAuditLog,
-  createUserByHr,
-  getAllAccounts,
-  getAuditLog as getLocalAuditLog,
-  getVisibleTasks,
-  logPhilcoInteraction,
-  queryPhilco,
-  revokeAccountByHr,
-  updateUserPassword,
   type AuthAccount,
   type CopilotResponse,
   type PhilcoAuditEntry,
   type TaskItem,
   type TaskStatus,
   type UserRole,
-} from '@/data/philcoKnowledge';
-import { IS_API_MODE } from './config';
-import { apiRequest, setAuthToken } from './http';
+} from '@/data/philcoTypes';
+import { ApiError, apiRequest, apiRequestWithMeta } from './http';
 
 export interface LoginPayload {
   email: string;
@@ -31,7 +18,6 @@ export interface LoginPayload {
 
 export interface LoginResult {
   user: AuthAccount;
-  token?: string;
 }
 
 export interface CreateUserPayload {
@@ -44,7 +30,7 @@ export interface CreateUserPayload {
 }
 
 export interface ChangePasswordPayload {
-  email: string;
+  email?: string;
   currentPassword: string;
   newPassword: string;
 }
@@ -56,18 +42,143 @@ export interface AskCopilotPayload {
   userName?: string;
 }
 
+export interface TasksPageQuery {
+  limit?: number;
+  offset?: number;
+  team?: string;
+  status?: string;
+  q?: string;
+}
+
+export interface TasksPageResult {
+  items: TaskItem[];
+  total: number;
+}
+
+export interface WorkspaceMetadata {
+  name?: string;
+  version?: string;
+  asOf?: string;
+  usdToInrRate?: number;
+  totals?: {
+    clients?: number;
+    matters?: number;
+    messages?: number;
+    tasks?: number;
+  };
+  benchmarks?: {
+    firmUtilizationRate: number;
+    industryUtilizationRate: number;
+    dailyBillableHoursAvg: number;
+    realizationRate: number;
+    collectionRate: number;
+    effectiveCaptureRate: number;
+    avgLockupDays: number;
+  };
+  sources?: string[];
+}
+
+export interface WorkspacePracticeArea {
+  id: string;
+  name: string;
+  description?: string;
+  billingModel: string;
+  headcount: number;
+  monthlyTargetHours: number;
+}
+
+export interface WorkspaceBillingRate {
+  id: string;
+  practiceAreaId?: string;
+  practice?: string;
+  seniority: string;
+  roleTitle: string;
+  hourlyRateUsd: number;
+  hourlyRateInr?: number;
+}
+
+export interface WorkspaceClient {
+  id: string;
+  name: string;
+  industry: string;
+  leadPartner: string;
+  office: string;
+  status: string;
+  retainerUsd?: number;
+  billedYtdUsd?: number;
+}
+
+export interface WorkspaceMatter {
+  id: string;
+  clientId: string;
+  clientName: string;
+  practiceAreaId?: string;
+  practice?: string;
+  name: string;
+  lead: string;
+  office: string;
+  openDate: string;
+  status: string;
+  budgetCapUsd: number;
+  wipUsd: number;
+}
+
+export interface WorkspaceMessage {
+  id: string;
+  sender: string;
+  roleTitle: string;
+  subject: string;
+  channel: string;
+  sentAt?: string;
+  agoMinutes?: number;
+  unread: boolean;
+  scope?: string[];
+  thread: { from: string; text: string; time: string }[];
+  taskId?: string | null;
+}
+
+export interface WorkspaceHandbookEntry {
+  id: string;
+  category: string;
+  title: string;
+  summary: string;
+  readTime: string | number;
+  scope?: string[];
+  steps: string[];
+}
+
+export interface WorkspaceFaq {
+  id?: string | number;
+  q: string;
+  a: string;
+}
+
 export interface PhilcoWorkspaceData {
-  metadata: typeof LAW_FIRM_DATASET.metadata;
-  practice_areas: typeof LAW_FIRM_DATASET.practice_areas;
-  billing_rates: typeof LAW_FIRM_DATASET.billing_rates;
-  clients: typeof LAW_FIRM_DATASET.clients;
-  matters: typeof LAW_FIRM_DATASET.matters;
-  messages: typeof LAW_FIRM_DATASET.messages;
-  handbook: typeof LAW_FIRM_DATASET.handbook;
-  faqs: typeof LAW_FIRM_DATASET.faqs;
+  metadata: WorkspaceMetadata;
+  practice_areas: WorkspacePracticeArea[];
+  billing_rates: WorkspaceBillingRate[];
+  clients: WorkspaceClient[];
+  matters: WorkspaceMatter[];
+  messages: WorkspaceMessage[];
+  handbook: WorkspaceHandbookEntry[];
+  faqs: WorkspaceFaq[];
+}
+
+export interface BillingSummaryMonth {
+  month: string;
+  invoice_count: number;
+  billed_hours: number;
+  billed_usd: number;
+  paid_usd: number;
+  outstanding_usd: number;
+}
+
+export interface BillingSummaryResponse {
+  months: BillingSummaryMonth[];
 }
 
 export interface PhilcoApi {
+  getMe(): Promise<LoginResult | null>;
   login(payload: LoginPayload): Promise<LoginResult>;
   logout(): Promise<void>;
   changePassword(payload: ChangePasswordPayload): Promise<{ error?: string; account?: AuthAccount }>;
@@ -76,10 +187,12 @@ export interface PhilcoApi {
   createUser(payload: CreateUserPayload): Promise<{ error?: string; account?: AuthAccount }>;
   revokeUser(creatorRole: UserRole, email: string): Promise<void>;
 
-  listTasks(role: UserRole): Promise<TaskItem[]>;
+  listTasks(role: UserRole, query?: TasksPageQuery): Promise<TaskItem[]>;
+  listTasksPage(role: UserRole, query?: TasksPageQuery): Promise<TasksPageResult>;
   updateTaskStatus(taskId: string, status: TaskStatus): Promise<{ id: string; status: TaskStatus }>;
 
   getWorkspaceData(role: UserRole): Promise<PhilcoWorkspaceData>;
+  getBillingSummary(): Promise<BillingSummaryResponse>;
 
   askCopilot(payload: AskCopilotPayload): Promise<CopilotResponse>;
 
@@ -88,72 +201,116 @@ export interface PhilcoApi {
   clearAuditLog(): Promise<void>;
 }
 
-const mockPhilcoApi: PhilcoApi = {
-  async login({ email, password }) {
-    const matched = authenticateUser(email, password);
-    if (!matched) {
-      throw new Error('Invalid work email or password.');
-    }
-    return { user: matched };
-  },
+async function loadMockKnowledge() {
+  if (import.meta.env.VITE_DATA_MODE === 'api') {
+    throw new Error('Mock dataset is disabled in API mode.');
+  }
+  return import('@/data/philcoKnowledge');
+}
 
-  async logout() {
-    setAuthToken(null);
-  },
+function createMockPhilcoApi(): PhilcoApi {
+  return {
+    async getMe() {
+      return null;
+    },
 
-  async changePassword(payload) {
-    return updateUserPassword(payload);
-  },
+    async login({ email, password }) {
+      const mod = await loadMockKnowledge();
+      const matched = mod.authenticateUser(email, password);
+      if (!matched) {
+        throw new Error('Invalid work email or password.');
+      }
+      return { user: matched };
+    },
 
-  async listAccounts() {
-    return getAllAccounts();
-  },
+    async logout() {
+      return;
+    },
 
-  async createUser(payload) {
-    return createUserByHr(payload);
-  },
+    async changePassword(payload) {
+      const mod = await loadMockKnowledge();
+      return mod.updateUserPassword({
+        email: payload.email ?? '',
+        currentPassword: payload.currentPassword,
+        newPassword: payload.newPassword,
+      });
+    },
 
-  async revokeUser(creatorRole, email) {
-    revokeAccountByHr(creatorRole, email);
-  },
+    async listAccounts() {
+      const mod = await loadMockKnowledge();
+      return mod.getAllAccounts();
+    },
 
-  async listTasks(role) {
-    return getVisibleTasks(role, TASK_TABLE);
-  },
+    async createUser(payload) {
+      const mod = await loadMockKnowledge();
+      return mod.createUserByHr(payload);
+    },
 
-  async updateTaskStatus(taskId, status) {
-    return { id: taskId, status };
-  },
+    async revokeUser(creatorRole, email) {
+      const mod = await loadMockKnowledge();
+      mod.revokeAccountByHr(creatorRole, email);
+    },
 
-  async getWorkspaceData(role) {
-    return {
-      metadata: LAW_FIRM_DATASET.metadata,
-      practice_areas: role === 'manager' ? LAW_FIRM_DATASET.practice_areas : [],
-      billing_rates: role === 'manager' ? LAW_FIRM_DATASET.billing_rates : [],
-      clients: role === 'intern' ? [] : LAW_FIRM_DATASET.clients,
-      matters: role === 'manager' ? LAW_FIRM_DATASET.matters : [],
-      messages: LAW_FIRM_DATASET.messages.filter((m) => m.scope.includes(role)),
-      handbook: LAW_FIRM_DATASET.handbook.filter((h) => h.scope.includes(role)),
-      faqs: LAW_FIRM_DATASET.faqs,
-    };
-  },
+    async listTasks(role) {
+      const mod = await loadMockKnowledge();
+      return mod.getVisibleTasks(role, mod.TASK_TABLE);
+    },
 
-  async askCopilot({ query, role, liveTasks, userName }) {
-    return queryPhilco(query, role, liveTasks ?? TASK_TABLE, userName);
-  },
+    async listTasksPage(role, query) {
+      const mod = await loadMockKnowledge();
+      const all = mod.getVisibleTasks(role, mod.TASK_TABLE);
+      const offset = query?.offset ?? 0;
+      const limit = query?.limit ?? 50;
+      return {
+        items: all.slice(offset, offset + limit),
+        total: all.length,
+      };
+    },
 
-  async getAuditLog() {
-    return getLocalAuditLog();
-  },
+    async updateTaskStatus(taskId, status) {
+      return { id: taskId, status };
+    },
 
-  async logInteraction(entry) {
-    return logPhilcoInteraction(entry);
-  },
+    async getWorkspaceData(role) {
+      const mod = await loadMockKnowledge();
+      const ds = mod.LAW_FIRM_DATASET;
+      return {
+        metadata: ds.metadata,
+        practice_areas: role === 'manager' ? ds.practice_areas : [],
+        billing_rates: role === 'manager' ? ds.billing_rates : [],
+        clients: role === 'intern' ? [] : ds.clients,
+        matters: role === 'manager' ? ds.matters : [],
+        messages: ds.messages.filter((m) => m.scope.includes(role)),
+        handbook: ds.handbook.filter((h) => h.scope.includes(role)),
+        faqs: ds.faqs,
+      };
+    },
 
-  async clearAuditLog() {
-    clearLocalAuditLog();
-  },
-};
+    async getBillingSummary() {
+      return { months: [] };
+    },
+
+    async askCopilot({ query, role, liveTasks, userName }) {
+      const mod = await loadMockKnowledge();
+      return mod.queryPhilco(query, role, liveTasks ?? mod.TASK_TABLE, userName);
+    },
+
+    async getAuditLog() {
+      const mod = await loadMockKnowledge();
+      return mod.getAuditLog();
+    },
+
+    async logInteraction(entry) {
+      const mod = await loadMockKnowledge();
+      return mod.logPhilcoInteraction(entry);
+    },
+
+    async clearAuditLog() {
+      const mod = await loadMockKnowledge();
+      mod.clearAuditLog();
+    },
+  };
+}
 
 function notifyEvent(name: string) {
   if (typeof window !== 'undefined') {
@@ -162,21 +319,26 @@ function notifyEvent(name: string) {
 }
 
 const httpPhilcoApi: PhilcoApi = {
+  async getMe() {
+    try {
+      return await apiRequest<LoginResult>('/auth/me', { skipUnauthorizedEvent: true });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        return null;
+      }
+      throw err;
+    }
+  },
+
   async login(payload) {
-    const res = await apiRequest<LoginResult>('/auth/login', {
+    return apiRequest<LoginResult>('/auth/login', {
       method: 'POST',
       body: payload,
     });
-    if (res.token) setAuthToken(res.token);
-    return res;
   },
 
   async logout() {
-    try {
-      await apiRequest<void>('/auth/logout', { method: 'POST' });
-    } finally {
-      setAuthToken(null);
-    }
+    await apiRequest<void>('/auth/logout', { method: 'POST' });
   },
 
   async changePassword(payload) {
@@ -196,7 +358,13 @@ const httpPhilcoApi: PhilcoApi = {
   async createUser(payload) {
     const res = await apiRequest<{ error?: string; account?: AuthAccount }>('/users', {
       method: 'POST',
-      body: payload,
+      body: {
+        email: payload.email,
+        roleLabel: payload.roleLabel,
+        displayName: payload.displayName,
+        password: payload.password,
+        starterTeam: payload.starterTeam,
+      },
     });
     notifyEvent(AUTH_SYNC_EVENT);
     return res;
@@ -207,28 +375,50 @@ const httpPhilcoApi: PhilcoApi = {
     notifyEvent(AUTH_SYNC_EVENT);
   },
 
-  async listTasks(_role) {
-    return apiRequest<TaskItem[]>('/tasks');
+  async listTasks(role, query) {
+    const page = await this.listTasksPage(role, query);
+    return page.items;
+  },
+
+  async listTasksPage(_role, query) {
+    const params = new URLSearchParams();
+    if (query?.limit !== undefined) params.set('limit', String(query.limit));
+    if (query?.offset !== undefined) params.set('offset', String(query.offset));
+    if (query?.team) params.set('team', query.team);
+    if (query?.status) params.set('status', query.status);
+    if (query?.q) params.set('q', query.q);
+    const qs = params.toString();
+    const { data, headers } = await apiRequestWithMeta<TaskItem[]>(`/tasks${qs ? `?${qs}` : ''}`);
+    const totalHeader = headers.get('X-Total-Count');
+    const total = totalHeader !== null ? Number(totalHeader) : data.length;
+    return {
+      items: data,
+      total: Number.isFinite(total) ? total : data.length,
+    };
   },
 
   async updateTaskStatus(taskId, status) {
-    return apiRequest<{ id: string; status: TaskStatus }>(`/tasks/${encodeURIComponent(taskId)}/status`, {
-      method: 'PATCH',
-      body: { status },
-    });
+    return apiRequest<{ id: string; status: TaskStatus }>(
+      `/tasks/${encodeURIComponent(taskId)}/status`,
+      {
+        method: 'PATCH',
+        body: { status },
+      }
+    );
   },
 
   async getWorkspaceData(_role) {
     return apiRequest<PhilcoWorkspaceData>('/workspace');
   },
 
-  async askCopilot({ query, liveTasks }) {
+  async getBillingSummary() {
+    return apiRequest<BillingSummaryResponse>('/billing/summary');
+  },
+
+  async askCopilot({ query }) {
     return apiRequest<CopilotResponse>('/copilot/query', {
       method: 'POST',
-      body: {
-        query,
-        taskIds: liveTasks?.map((t) => t.id),
-      },
+      body: { query },
     });
   },
 
@@ -237,18 +427,20 @@ const httpPhilcoApi: PhilcoApi = {
   },
 
   async logInteraction(entry) {
-    const saved = await apiRequest<PhilcoAuditEntry>('/audit', {
-      method: 'POST',
-      body: entry,
-    });
     notifyEvent(PHILCO_AUDIT_EVENT);
-    return saved;
+    return {
+      ...entry,
+      id: `noop-${Date.now()}`,
+      timestamp: Date.now(),
+    };
   },
 
   async clearAuditLog() {
-    await apiRequest<void>('/audit', { method: 'DELETE' });
-    notifyEvent(PHILCO_AUDIT_EVENT);
+    throw new Error('Audit log is append-only');
   },
 };
 
-export const philcoApi: PhilcoApi = IS_API_MODE ? httpPhilcoApi : mockPhilcoApi;
+export const philcoApi: PhilcoApi =
+  import.meta.env.VITE_DATA_MODE === 'api'
+    ? httpPhilcoApi
+    : createMockPhilcoApi();

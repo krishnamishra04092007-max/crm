@@ -5,15 +5,13 @@ import PhilcoCopilot from '@/components/PhilcoCopilot';
 import CanvasCaptcha, { type CanvasCaptchaHandle } from '@/components/CanvasCaptcha';
 import CorbelDashboard from '@/components/ui/corbel-sales-dashboard';
 import {
-  AUTH_ACCOUNTS,
   AUTH_SYNC_EVENT,
   ROLE_META,
-  getAllAccounts,
   type AuthAccount,
   type TaskItem,
   type UserRole,
-} from '@/data/philcoKnowledge';
-import { philcoApi } from '@/services';
+} from '@/data/philcoTypes';
+import { IS_API_MODE, PHILCO_UNAUTHORIZED_EVENT, philcoApi } from '@/services';
 
 const Globe = lazy(() => import('@/components/Globe'));
 
@@ -63,11 +61,9 @@ const HR_PHONE = '+91 22 4000 0199';
 
 export default function App() {
   const initialSession = useRef<SavedSession | null>(readSavedSession());
-  const restoredAccount = initialSession.current
-    ? getAllAccounts().find((a) => a.email.toLowerCase() === initialSession.current!.email.toLowerCase()) ?? null
-    : null;
 
-  const [stage, setStage] = useState<ViewStage>(() => (restoredAccount ? 'main' : 'start'));
+  const [authChecking, setAuthChecking] = useState<boolean>(IS_API_MODE);
+  const [stage, setStage] = useState<ViewStage>('start');
   const [theme, setTheme] = useState<ThemeMode>(() => {
     const saved = localStorage.getItem('philco-theme');
     return saved === 'bright' ? 'bright' : 'dark';
@@ -83,16 +79,11 @@ export default function App() {
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [activeSuggestion, setActiveSuggestion] = useState(0);
   const [showDemoHelp, setShowDemoHelp] = useState(false);
+  const [allAccounts, setAllAccounts] = useState<AuthAccount[]>([]);
   const [syncTick, setSyncTick] = useState(0);
-  const [authUser, setAuthUser] = useState<AuthAccount>(() => restoredAccount ?? AUTH_ACCOUNTS[2]);
-  const [previewRole, setPreviewRole] = useState<UserRole | null>(() =>
-    restoredAccount?.role === 'manager' ? initialSession.current?.previewRole ?? null : null
-  );
-  const [dashboardView, setDashboardView] = useState<string>(() =>
-    restoredAccount
-      ? initialSession.current?.dashboardView || (restoredAccount.role === 'manager' ? 'dashboard' : 'orders')
-      : 'dashboard'
-  );
+  const [authUser, setAuthUser] = useState<AuthAccount | null>(null);
+  const [previewRole, setPreviewRole] = useState<UserRole | null>(null);
+  const [dashboardView, setDashboardView] = useState<string>('dashboard');
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [copilotFocusTick, setCopilotFocusTick] = useState(0);
   const [copilotQuery, setCopilotQuery] = useState<{ text: string; id: number } | null>(null);
@@ -111,30 +102,113 @@ export default function App() {
     return () => window.removeEventListener(AUTH_SYNC_EVENT, bump);
   }, []);
 
-  const role: UserRole = authUser.role === 'manager' && previewRole ? previewRole : authUser.role;
+  useEffect(() => {
+    const onUnauthorized = () => {
+      writeSavedSession(null);
+      setAuthUser(null);
+      setPreviewRole(null);
+      setCopilotOpen(false);
+      setCopilotQuery(null);
+      setEmail('');
+      setPassword('');
+      captchaRef.current?.reset();
+      setLoginError('Session expired');
+      setStage('login');
+    };
+    window.addEventListener(PHILCO_UNAUTHORIZED_EVENT, onUnauthorized);
+    return () => window.removeEventListener(PHILCO_UNAUTHORIZED_EVENT, onUnauthorized);
+  }, []);
 
   useEffect(() => {
-    if (stage === 'main') {
+    let active = true;
+    if (IS_API_MODE) {
+      setAuthChecking(true);
+      void philcoApi
+        .getMe()
+        .then((res) => {
+          if (!active) return;
+          if (res?.user) {
+            const saved = initialSession.current;
+            const sameUser = saved && saved.email.toLowerCase() === res.user.email.toLowerCase();
+            setAuthUser(res.user);
+            setPreviewRole(res.user.role === 'manager' && sameUser ? saved.previewRole ?? null : null);
+            setDashboardView(
+              sameUser && saved.dashboardView
+                ? saved.dashboardView
+                : res.user.role === 'manager'
+                  ? 'dashboard'
+                  : 'orders'
+            );
+            setStage('main');
+          } else {
+            writeSavedSession(null);
+            setAuthUser(null);
+            setStage('login');
+          }
+        })
+        .catch(() => {
+          if (!active) return;
+          setAuthUser(null);
+          setStage('login');
+        })
+        .finally(() => {
+          if (active) setAuthChecking(false);
+        });
+    } else {
+      void philcoApi
+        .listAccounts()
+        .then((accounts) => {
+          if (!active) return;
+          setAllAccounts(accounts);
+          const saved = initialSession.current;
+          const matched = saved
+            ? accounts.find((a) => a.email.toLowerCase() === saved.email.toLowerCase()) ?? null
+            : null;
+          if (matched) {
+            setAuthUser(matched);
+            setPreviewRole(matched.role === 'manager' ? saved?.previewRole ?? null : null);
+            setDashboardView(
+              saved?.dashboardView || (matched.role === 'manager' ? 'dashboard' : 'orders')
+            );
+            setStage('main');
+          }
+        })
+        .catch(() => {});
+    }
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (IS_API_MODE || syncTick === 0) return;
+    void philcoApi.listAccounts().then(setAllAccounts).catch(() => {});
+  }, [syncTick]);
+
+  const role: UserRole =
+    authUser ? (authUser.role === 'manager' && previewRole ? previewRole : authUser.role) : 'intern';
+
+  useEffect(() => {
+    if (stage === 'main' && authUser) {
       writeSavedSession({
         email: authUser.email,
         dashboardView,
         previewRole: authUser.role === 'manager' ? previewRole : null,
       });
     }
-  }, [stage, authUser.email, authUser.role, dashboardView, previewRole]);
+  }, [stage, authUser, dashboardView, previewRole]);
 
-  const allAccounts = getAllAccounts();
-  void syncTick;
-
-  const filteredAccounts = allAccounts.filter((acc) => {
-    const q = email.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      acc.email.toLowerCase().includes(q) ||
-      acc.role.includes(q) ||
-      acc.displayName.toLowerCase().includes(q)
-    );
-  });
+  const filteredAccounts = IS_API_MODE
+    ? []
+    : allAccounts.filter((acc) => {
+        const q = email.trim().toLowerCase();
+        if (!q) return true;
+        return (
+          acc.email.toLowerCase().includes(q) ||
+          acc.role.includes(q) ||
+          acc.displayName.toLowerCase().includes(q)
+        );
+      });
 
   const selectSuggestedAccount = (acc: AuthAccount) => {
     setEmail(acc.email);
@@ -467,6 +541,17 @@ export default function App() {
     </div>
   );
 
+  if (authChecking) {
+    return (
+      <div className={`min-h-screen flex items-center justify-center transition-colors ${surfaceBg}`}>
+        <div className="text-center space-y-2">
+          <p className="text-lg font-semibold tracking-tight">Philco</p>
+          <p className={`text-xs ${subtleText}`}>Verifying session...</p>
+        </div>
+      </div>
+    );
+  }
+
   if (stage === 'login') {
     return (
       <div className={`min-h-screen flex flex-col transition-colors ${surfaceBg}`}>
@@ -702,29 +787,31 @@ export default function App() {
               }}
             />
 
-            <div className={`border-t pt-3 ${hairline}`}>
-              <button
-                type="button"
-                onClick={() => setShowDemoHelp((v) => !v)}
-                className={`cursor-pointer text-xs font-medium transition-colors ${mutedText} hover:text-current`}
-              >
-                {showDemoHelp ? 'Hide authorized IDs' : 'View authorized IDs'}
-              </button>
+            {!IS_API_MODE && (
+              <div className={`border-t pt-3 ${hairline}`}>
+                <button
+                  type="button"
+                  onClick={() => setShowDemoHelp((v) => !v)}
+                  className={`cursor-pointer text-xs font-medium transition-colors ${mutedText} hover:text-current`}
+                >
+                  {showDemoHelp ? 'Hide authorized IDs' : 'View authorized IDs'}
+                </button>
 
-              {showDemoHelp && (
-                <div className={`mt-2.5 space-y-1.5 text-xs ${mutedText}`}>
-                  {allAccounts.map((acc) => (
-                    <div
-                      key={acc.email}
-                      className="flex items-center justify-between gap-2"
-                    >
-                      <span className="font-medium text-current">{acc.email}</span>
-                      <span>pw: {acc.password}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+                {showDemoHelp && (
+                  <div className={`mt-2.5 space-y-1.5 text-xs ${mutedText}`}>
+                    {allAccounts.map((acc) => (
+                      <div
+                        key={acc.email}
+                        className="flex items-center justify-between gap-2"
+                      >
+                        <span className="font-medium text-current">{acc.email}</span>
+                        <span>pw: {acc.password}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </form>
         </main>
 
@@ -744,7 +831,7 @@ export default function App() {
     );
   }
 
-  if (stage === 'main') {
+  if (stage === 'main' && authUser) {
     return (
       <div className={`min-h-screen lg:h-[100dvh] lg:overflow-hidden flex flex-col transition-colors ${surfaceBg}`}>
         {hrModal}
@@ -823,11 +910,13 @@ export default function App() {
                 onClick={() => {
                   void philcoApi.logout().catch(() => {});
                   writeSavedSession(null);
+                  setAuthUser(null);
                   setPreviewRole(null);
                   setCopilotOpen(false);
                   setCopilotQuery(null);
                   setEmail('');
                   setPassword('');
+                  setLoginError(null);
                   captchaRef.current?.reset();
                   setStage('login');
                 }}
@@ -850,6 +939,7 @@ export default function App() {
             requestedOpenTask={requestedOpenTask}
             advanceTaskRequest={advanceTaskRequest}
             onTasksChange={setLiveTasks}
+            onAccountUpdate={setAuthUser}
             onAskPhilco={askPhilcoPrompt}
             onViewChange={(v) => {
               setDashboardView(v);
