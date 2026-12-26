@@ -1,0 +1,20 @@
+# Dependencies
+node_modules/
+
+# Production build & TS cache
+dist/
+dist-ssr/
+*.tsbuildinfo
+
+# Local environment overrides (never commit real API URLs or secrets)
+.env
+.env.local
+.env.*.local
+
+# OS / Editor noise
+.DS_Store
+Thumbs.db
+*.log
+.vscode/*
+!.vscode/extensions.json
+.idea/
