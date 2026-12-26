@@ -222,19 +222,19 @@ class PhilcoApiTests(unittest.TestCase):
                 "users_get": 200,
                 "billing": 200,
                 "audit_get": 200,
-                "copilot": 501,
+                "copilot": 200,
             },
             "hr": {
                 "users_get": 200,
                 "billing": 403,
                 "audit_get": 403,
-                "copilot": 501,
+                "copilot": 200,
             },
             "intern": {
                 "users_get": 403,
                 "billing": 403,
                 "audit_get": 403,
-                "copilot": 501,
+                "copilot": 200,
             },
         }
         for role, expected in matrix.items():

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import threading
+import time
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -11,6 +13,7 @@ from pydantic import BaseModel
 
 from .audit import list_audit_entries, record_audit
 from .config import get_cookie_secure
+from .copilot import run_philco_copilot
 from .db import ALLOWED_ROLES, scoped, system
 from .mapping import (
     ALLOWED_TASK_COLUMNS_BASE,
@@ -33,6 +36,21 @@ from .security import (
 router = APIRouter(prefix="/api/philco")
 
 MAX_AUDIT_POST_BYTES = 4096
+RESERVED_AUDIT_PREFIXES = ("auth_", "user_", "task_", "rbac_", "copilot_", "audit_")
+_ROLE_LABEL_MAP = {
+    "manager": "manager",
+    "manager · full access": "manager",
+    "managing partner": "manager",
+    "hr": "hr",
+    "hr · partial access": "hr",
+    "hr operations": "hr",
+    "intern": "intern",
+    "intern · task team 1 only": "intern",
+    "task team 1": "intern",
+    "paralegal": "intern",
+}
+_STALE_SESSION_AUDIT_LOCK = threading.Lock()
+_STALE_SESSION_LAST_AUDIT: dict[str, float] = {}
 
 
 class LoginRequest(BaseModel):
@@ -61,6 +79,9 @@ class TaskStatusUpdateRequest(BaseModel):
 
 class CopilotQueryRequest(BaseModel):
     query: str
+    role: str | None = None
+    liveTasks: list[Any] | None = None
+    userName: str | None = None
     taskIds: list[str] | None = None
 
 
@@ -78,27 +99,26 @@ def _set_session_cookie(response: Response, user_id: str, session_version: int) 
 
 def _role_from_label(role_label: str) -> str:
     low = (role_label or "").strip().lower()
-    if low in ALLOWED_ROLES:
-        return low
-    if "intern" in low or "paralegal" in low:
-        return "intern"
-    if "hr" in low:
-        return "hr"
-    if "manager" in low or "partner" in low:
-        return "manager"
-    return "intern"
+    mapped = _ROLE_LABEL_MAP.get(low)
+    if mapped is None:
+        raise HTTPException(status_code=400, detail="Unknown role label.")
+    return mapped
+
+
+def _should_audit_stale_session(user_id: str) -> bool:
+    now = time.monotonic()
+    with _STALE_SESSION_AUDIT_LOCK:
+        last = _STALE_SESSION_LAST_AUDIT.get(user_id)
+        if last is not None and (now - last) < 60.0:
+            return False
+        _STALE_SESSION_LAST_AUDIT[user_id] = now
+        return True
 
 
 def require_user(request: Request) -> dict[str, Any]:
     token = request.cookies.get(COOKIE_NAME, "")
     decoded = decode_session_cookie(token)
     if not decoded:
-        record_audit(
-            "auth_session",
-            outcome="deny",
-            target=request.url.path,
-            detail={"reason": "missing_or_invalid_cookie"},
-        )
         raise HTTPException(status_code=401, detail="Authentication required.")
 
     user_id = str(decoded["user_id"])
@@ -116,15 +136,16 @@ def require_user(request: Request) -> dict[str, Any]:
         or int(row["session_version"]) != int(decoded["session_version"])
         or row["role"] not in ALLOWED_ROLES
     ):
-        record_audit(
-            "auth_session",
-            outcome="deny",
-            actor_user_id=str(row["id"]) if row else None,
-            actor_email=row["email"] if row else None,
-            actor_role=row["role"] if row else None,
-            target=request.url.path,
-            detail={"reason": "inactive_or_stale_session"},
-        )
+        if row and _should_audit_stale_session(str(row["id"])):
+            record_audit(
+                "auth_session",
+                outcome="deny",
+                actor_user_id=str(row["id"]),
+                actor_email=row["email"],
+                actor_role=row["role"],
+                target=request.url.path,
+                detail={"reason": "inactive_or_stale_session"},
+            )
         raise HTTPException(status_code=401, detail="Session is invalid or expired.")
 
     return {
@@ -658,9 +679,12 @@ async def post_audit(
     if not isinstance(data, dict):
         raise HTTPException(status_code=400, detail="Audit payload must be a JSON object.")
 
-    action = str(data.get("action") or data.get("query") or "client_event").strip()
-    if not action or len(action) > 120:
-        raise HTTPException(status_code=400, detail="Audit action must be 1-120 characters.")
+    raw_action = str(data.get("action") or data.get("query") or "client_event").strip()
+    if not raw_action or len(raw_action) > 110:
+        raise HTTPException(status_code=400, detail="Audit action must be 1-110 characters.")
+    if raw_action.lower().startswith(RESERVED_AUDIT_PREFIXES):
+        raise HTTPException(status_code=400, detail="Audit action uses a reserved system prefix.")
+    action = raw_action if raw_action.startswith("client:") else f"client:{raw_action}"
     target = data.get("target")
     if target is not None:
         target = str(target)[:200]
@@ -700,8 +724,10 @@ def delete_audit(user: dict[str, Any] = Depends(require_user)) -> Response:
 
 
 @router.post("/copilot/query")
-def copilot_query(
+async def copilot_query(
     body: CopilotQueryRequest,
     user: dict[str, Any] = Depends(require_user),
-) -> Response:
-    raise HTTPException(status_code=501, detail="Copilot is not connected yet")
+) -> dict[str, Any]:
+    if not body.query or not body.query.strip():
+        raise HTTPException(status_code=400, detail="Query text is required.")
+    return await run_philco_copilot(body.query, user)
