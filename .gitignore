@@ -46,4 +46,4 @@ __pycache__/
 *.sqlite-wal
 *.sqlite-shm
 
-data/
+/data/
